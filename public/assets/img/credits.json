@@ -1,0 +1,109 @@
+{
+ "note": "Credits for the photographs in this folder: photos.mjs credits prints the footer block for the ones the pages use.",
+ "photos": [
+  {
+   "file": "photo-f166733454.jpg",
+   "files": [
+    "photo-f166733454-500.jpg",
+    "photo-f166733454-960.jpg",
+    "photo-f166733454-1280.jpg",
+    "photo-f166733454.jpg"
+   ],
+   "id": "f166733454",
+   "alt": "Ping pong balls on a mirror",
+   "by": "Joselodos",
+   "licence": "CC0",
+   "licenceUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+   "page": "https://commons.wikimedia.org/wiki/File:Ping_pong_balls_on_a_mirror.jpg",
+   "source": "Wikimedia Commons"
+  },
+  {
+   "file": "photo-f76794953.jpg",
+   "files": [
+    "photo-f76794953-500.jpg",
+    "photo-f76794953-960.jpg",
+    "photo-f76794953.jpg"
+   ],
+   "id": "f76794953",
+   "alt": "Table Tennis 05",
+   "by": "INUSAH GANIYU",
+   "licence": "CC BY-SA 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Table_Tennis_05.jpg",
+   "source": "Wikimedia Commons"
+  },
+  {
+   "file": "photo-f76794960.jpg",
+   "files": [
+    "photo-f76794960-500.jpg",
+    "photo-f76794960-960.jpg",
+    "photo-f76794960.jpg"
+   ],
+   "id": "f76794960",
+   "alt": "Table Tennis 11",
+   "by": "INUSAH GANIYU",
+   "licence": "CC BY-SA 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Table_Tennis_11.jpg",
+   "source": "Wikimedia Commons"
+  },
+  {
+   "file": "photo-f49625596-1280.jpg",
+   "files": [
+    "photo-f49625596-500.jpg",
+    "photo-f49625596-960.jpg",
+    "photo-f49625596-1280.jpg"
+   ],
+   "id": "f49625596",
+   "alt": "Table tennis bat and ball",
+   "by": "Santeri Viinamäki",
+   "licence": "CC BY-SA 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Table_tennis_bat_and_ball.jpg",
+   "source": "Wikimedia Commons"
+  },
+  {
+   "file": "photo-f36816668.jpg",
+   "files": [
+    "photo-f36816668-500.jpg",
+    "photo-f36816668-960.jpg",
+    "photo-f36816668.jpg"
+   ],
+   "id": "f36816668",
+   "alt": "Table Tennis Shot",
+   "by": "MattColliss2112",
+   "licence": "CC BY-SA 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Table_Tennis_Shot.JPG",
+   "source": "Wikimedia Commons"
+  },
+  {
+   "file": "photo-f189232334-500.jpg",
+   "files": [
+    "photo-f189232334-500.jpg"
+   ],
+   "id": "f189232334",
+   "alt": "Table tennis racket (51465161213)",
+   "by": "Jonas Perkuhn",
+   "licence": "CC0",
+   "licenceUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+   "page": "https://commons.wikimedia.org/wiki/File:Table_tennis_racket_(51465161213).jpg",
+   "source": "Wikimedia Commons"
+  },
+  {
+   "file": "photo-f49623689.jpg",
+   "files": [
+    "photo-f49623689-500.jpg",
+    "photo-f49623689-960.jpg",
+    "photo-f49623689.jpg"
+   ],
+   "id": "f49623689",
+   "alt": "Table tennis balls (2016-06-21)",
+   "by": "Santeri Viinamäki",
+   "licence": "CC BY-SA 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Table_tennis_balls_(2016-06-21).jpg",
+   "source": "Wikimedia Commons"
+  }
+ ]
+}
