@@ -11,9 +11,9 @@ import type {
   VisitFrequency,
 } from '../types/club'
 
-const PLAYER_COLUMNS =
-  'id, auth_user_id, name, expertise, play_style, visit_frequency, bio, role, created_at, ' +
-  'elo, rd, matches_played, matches_won, points_won, points_lost, last_played_at'
+// Keep these as single string literals: Supabase's types read the column list from the
+// literal itself, so joining strings with + would turn the result into an error type.
+const PLAYER_COLUMNS = 'id, auth_user_id, name, expertise, play_style, visit_frequency, bio, role, created_at, elo, rd, matches_played, matches_won, points_won, points_lost, last_played_at' as const
 
 function requireSupabase() {
   if (!supabase) {
@@ -37,10 +37,7 @@ export async function fetchMatches(): Promise<Match[]> {
   const client = requireSupabase()
   const { data: matchRows, error: matchError } = await client
     .from('matches')
-    .select(
-      'id, player1_id, player2_id, referee_id, best_of, winner_id, played_at, notes, ' +
-        'player1_elo_before, player1_elo_after, player2_elo_before, player2_elo_after',
-    )
+    .select('id, player1_id, player2_id, referee_id, best_of, winner_id, played_at, notes, player1_elo_before, player1_elo_after, player2_elo_before, player2_elo_after')
     .order('played_at', { ascending: false })
 
   if (matchError) throw new Error(matchError.message)
