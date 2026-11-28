@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { CheckCircle2, Minus, Plus, RotateCcw } from 'lucide-react'
+import { ArrowLeftRight, CheckCircle2, Minus, Plus, RotateCcw } from 'lucide-react'
 import { useAuth } from '../context/useAuth'
 import { fetchPlayers, recordMatch } from '../lib/clubApi'
 import { evaluateMatchGames, validateGameScore } from '../lib/ttRules'
@@ -97,6 +97,18 @@ export function NewMatchPage() {
   const adjustLivePoint = (side: Side, delta: 1 | -1) => {
     setRawGames(() =>
       games.map((g, i) => (i !== safeLiveGameIdx ? g : { ...g, [side]: Math.max(0, g[side] + delta) })),
+    )
+  }
+
+  /**
+   * Swap which side each player is on, so the on-screen left/right matches where
+   * they stand. Scores travel with the players, so nothing already entered is lost.
+   */
+  const swapSides = () => {
+    setPlayer1Id(player2Id)
+    setPlayer2Id(player1Id)
+    setRawGames(() =>
+      games.map((g) => ({ player1_points: g.player2_points, player2_points: g.player1_points })),
     )
   }
 
@@ -204,9 +216,21 @@ export function NewMatchPage() {
             {name2}
           </span>
         </div>
-        <p className="lg-board__rule">
-          Best of {effectiveBestOf}. First to {progress.neededToWin} game win{progress.neededToWin > 1 ? 's' : ''} takes the match.
-        </p>
+        <div className="lg-board__foot">
+          <p className="lg-board__rule">
+            Best of {effectiveBestOf}. First to {progress.neededToWin} game win{progress.neededToWin > 1 ? 's' : ''} takes the match.
+          </p>
+          <button
+            type="button"
+            className="lg-btn lg-btn--sm lg-btn--light"
+            onClick={swapSides}
+            disabled={!player1Id || !player2Id || submitting}
+            aria-label={`Swap sides. ${name2} will be on the left and ${name1} on the right.`}
+          >
+            <ArrowLeftRight width={15} height={15} aria-hidden="true" />
+            Swap sides
+          </button>
+        </div>
       </section>
 
       <div className="lg-console">
@@ -228,6 +252,18 @@ export function NewMatchPage() {
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div className="lg-swap">
+              <button
+                type="button"
+                className="lg-btn lg-btn--sm"
+                onClick={swapSides}
+                disabled={!player1Id || !player2Id || submitting}
+              >
+                <ArrowLeftRight width={15} height={15} aria-hidden="true" />
+                Swap players
+              </button>
             </div>
 
             <div>
