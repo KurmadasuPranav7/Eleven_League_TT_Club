@@ -51,26 +51,7 @@ export function SignUpPage() {
   }
 
   return (
-    <div className="lg-page lg-auth lg-auth--flip lg-bleed">
-      <div className="lg-auth__photo lg-dark">
-        <picture>
-          <source
-            media="(min-width: 768px)"
-            srcSet="/assets/img/auth-signup.jpg 612w"
-            sizes="50vw"
-          />
-          <img
-            src="/assets/img/auth-signup-500.jpg"
-            alt="Hands holding a bat and an orange ball, about to serve"
-            style={{ objectPosition: '56% 50%' }}
-            decoding="async"
-          />
-        </picture>
-        <div className="lg-auth__cap">
-          <p>Every point tells a story. Start yours.</p>
-        </div>
-      </div>
-
+    <div className="lg-page lg-auth">
       <div className="lg-auth__panel">
         <div className="lg-auth__inner">
           <div>

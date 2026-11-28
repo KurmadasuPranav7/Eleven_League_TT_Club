@@ -1,47 +1,162 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { Search } from 'lucide-react'
+import { ChevronDown, ChevronUp, Crown, Plus, Search } from 'lucide-react'
 import { ExpertiseBadge } from '../components/ExpertiseBadge'
 import { useAuth } from '../context/useAuth'
-import { fetchMatches, fetchPlayers } from '../lib/clubApi'
-import { computeLeaderboard } from '../lib/ttRules'
-import type { Match, Player } from '../types/club'
+import { fetchPlayers } from '../lib/clubApi'
+import { PROVISIONAL_BELOW } from '../lib/elo'
+import type { Player } from '../types/club'
 
-type SortField = 'wins' | 'pointsScored' | 'pointDiff' | 'oneGame' | 'threeGame' | 'fiveGame'
+type SortKey = 'elo' | 'wins' | 'winRate' | 'played' | 'pointsWon' | 'pointDiff'
+type Direction = 'asc' | 'desc'
+
+interface Row {
+  player: Player
+  elo: number
+  played: number
+  wins: number
+  losses: number
+  winRate: number
+  pointsWon: number
+  pointsLost: number
+  pointDiff: number
+  /** ELO rank among players who have played; null until their first match. */
+  rank: number | null
+}
+
+const REFRESH_MS = 30_000
 
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n))
 const diffClass = (n: number) => (n > 0 ? 'lg-win' : n < 0 ? 'lg-lose' : 'lg-muted')
+const initials = (name: string) =>
+  name.trim().split(/\s+/).slice(0, 2).map((w) => w[0] ?? '').join('').toUpperCase()
+const reducedMotion = () =>
+  typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** Counts up to `target`, and glides from the old value when it changes. */
+function useCountUp(target: number) {
+  const [value, setValue] = useState(0)
+  const from = useRef(0)
+
+  useEffect(() => {
+    if (reducedMotion()) return
+    const begin = from.current
+    const start = performance.now()
+    let raf = 0
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - start) / 800)
+      const v = Math.round(begin + (target - begin) * (1 - Math.pow(1 - p, 3)))
+      from.current = v
+      setValue(v)
+      if (p < 1) raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [target])
+
+  return reducedMotion() ? target : value
+}
+
+function PodiumCard({ row, place }: { row: Row; place: 1 | 2 | 3 }) {
+  const elo = useCountUp(row.elo)
+  return (
+    <Link to={`/players/${row.player.id}`} className={`cl-pod cl-pod--${place}`}>
+      <span className="cl-pod__crown" aria-hidden="true">
+        {place === 1 && <Crown width={22} height={22} />}
+      </span>
+      <span className="cl-pod__avatar" aria-hidden="true">{initials(row.player.name)}</span>
+      <span className="cl-pod__name">
+        <span className="lg-sr">Rank {place}. </span>
+        {row.player.name}
+      </span>
+      <span className="cl-pod__elo">
+        {elo}
+        <small>ELO</small>
+      </span>
+      <span className="cl-pod__meta">
+        {row.wins}–{row.losses} · {row.winRate.toFixed(0)}% wins
+      </span>
+      <span className="cl-pod__step" aria-hidden="true">{place}</span>
+    </Link>
+  )
+}
+
+function SortTh({
+  label,
+  field,
+  sort,
+  onSort,
+  className,
+}: {
+  label: string
+  field: SortKey
+  sort: { key: SortKey; dir: Direction }
+  onSort: (key: SortKey) => void
+  className?: string
+}) {
+  const active = sort.key === field
+  return (
+    <th
+      scope="col"
+      className={className}
+      aria-sort={active ? (sort.dir === 'desc' ? 'descending' : 'ascending') : 'none'}
+    >
+      <button type="button" className="cl-sort" onClick={() => onSort(field)}>
+        {label}
+        {active && (sort.dir === 'desc' ? <ChevronDown width={14} height={14} aria-hidden="true" /> : <ChevronUp width={14} height={14} aria-hidden="true" />)}
+      </button>
+    </th>
+  )
+}
 
 /**
- * Club standings: court-line hero, scoreboard tally, leading three, full ranking table.
+ * Club standings: stats strip, animated podium, and a sortable, searchable, live-refreshing table.
  */
 export function LeaderboardPage() {
+  const { currentPlayer } = useAuth()
   const [players, setPlayers] = useState<Player[]>([])
-  const [matches, setMatches] = useState<Match[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [query, setQuery] = useState('')
-  const [sortBy, setSortBy] = useState<SortField>('wins')
-  const { currentPlayer } = useAuth()
+  const [rankedOnly, setRankedOnly] = useState(false)
+  const [sort, setSort] = useState<{ key: SortKey; dir: Direction }>({ key: 'elo', dir: 'desc' })
 
+  const hasData = useRef(false)
+  const bodyRef = useRef<HTMLTableSectionElement>(null)
+  const lastOffsets = useRef(new Map<string, number>())
+
+  // Load, then refresh quietly so the table moves when ratings change.
   useEffect(() => {
     let active = true
-    Promise.all([fetchPlayers(), fetchMatches()])
-      .then(([p, m]) => {
-        if (!active) return
-        setPlayers(p)
-        setMatches(m)
-      })
-      .catch((err: unknown) => {
-        if (!active) return
-        setError(err instanceof Error ? err.message : 'Could not load the standings.')
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
+    const load = () =>
+      fetchPlayers()
+        .then((list) => {
+          if (!active) return
+          hasData.current = true
+          setPlayers(list)
+          setError(null)
+        })
+        .catch((err: unknown) => {
+          if (!active || hasData.current) return
+          setError(err instanceof Error ? err.message : 'Could not load the standings.')
+        })
+        .finally(() => {
+          if (active) setLoading(false)
+        })
 
-    return () => { active = false }
+    load()
+    const timer = window.setInterval(load, REFRESH_MS)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') load()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [attempt])
 
   const retry = () => {
@@ -50,119 +165,136 @@ export function LeaderboardPage() {
     setAttempt((a) => a + 1)
   }
 
-  const rows = useMemo(() => {
-    const base = computeLeaderboard(players, matches)
-    const needle = query.trim().toLowerCase()
-    const filtered = needle
-      ? base.filter((row) => row.player.name.toLowerCase().includes(needle))
-      : base
-
-    return [...filtered].sort((a, b) => {
-      if (sortBy === 'pointsScored') return b.pointsScored - a.pointsScored
-      if (sortBy === 'pointDiff') return b.pointDiff - a.pointDiff
-      if (sortBy === 'oneGame') return b.oneGameWins - a.oneGameWins
-      if (sortBy === 'threeGame') return b.threeGameWins - a.threeGameWins
-      if (sortBy === 'fiveGame') return b.fiveGameWins - a.fiveGameWins
-      if (b.matchesWon !== a.matchesWon) return b.matchesWon - a.matchesWon
-      if (b.winRate !== a.winRate) return b.winRate - a.winRate
-      return b.pointDiff - a.pointDiff
+  const rows = useMemo<Row[]>(() => {
+    const base: Row[] = players.map((p) => {
+      const played = p.matches_played
+      return {
+        player: p,
+        elo: Math.round(Number(p.elo)),
+        played,
+        wins: p.matches_won,
+        losses: played - p.matches_won,
+        winRate: played > 0 ? (p.matches_won / played) * 100 : 0,
+        pointsWon: p.points_won,
+        pointsLost: p.points_lost,
+        pointDiff: p.points_won - p.points_lost,
+        rank: null,
+      }
     })
-  }, [players, matches, query, sortBy])
+    base
+      .filter((r) => r.played > 0)
+      .sort((a, b) => Number(b.player.elo) - Number(a.player.elo) || b.played - a.played)
+      .forEach((r, i) => {
+        r.rank = i + 1
+      })
+    return base
+  }, [players])
 
-  const totalPointsPlayed = useMemo(
-    () => rows.reduce((sum, row) => sum + row.pointsScored, 0),
-    [rows],
+  const ranked = useMemo(() => rows.filter((r) => r.rank !== null), [rows])
+  const podium = useMemo(
+    () => (ranked.length >= 3 ? [...ranked].sort((a, b) => a.rank! - b.rank!).slice(0, 3) : []),
+    [ranked],
   )
 
-  const showPodium = !query.trim() && rows.length >= 3 && rows[0].matchesPlayed > 0
-  const podium = showPodium ? rows.slice(0, 3) : []
+  const eloRange = useMemo(() => {
+    const values = ranked.map((r) => r.elo)
+    return { min: Math.min(...values), max: Math.max(...values) }
+  }, [ranked])
+
+  const stats = useMemo(() => {
+    const matches = Math.round(rows.reduce((s, r) => s + r.played, 0) / 2)
+    const points = rows.reduce((s, r) => s + r.pointsWon, 0)
+    const avg = ranked.length > 0 ? Math.round(ranked.reduce((s, r) => s + r.elo, 0) / ranked.length) : null
+    return [
+      { label: 'Members', value: String(rows.length) },
+      { label: 'Matches', value: String(matches) },
+      { label: 'Points played', value: String(points) },
+      { label: 'Average ELO', value: avg === null ? '—' : String(avg) },
+    ]
+  }, [rows, ranked])
+
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    const value = (r: Row) =>
+      sort.key === 'elo' ? Number(r.player.elo)
+        : sort.key === 'wins' ? r.wins
+        : sort.key === 'winRate' ? r.winRate
+        : sort.key === 'played' ? r.played
+        : sort.key === 'pointsWon' ? r.pointsWon
+        : r.pointDiff
+    const dir = sort.dir === 'desc' ? 1 : -1
+
+    return rows
+      .filter((r) => (needle ? r.player.name.toLowerCase().includes(needle) : true))
+      .filter((r) => (rankedOnly ? r.played >= PROVISIONAL_BELOW : true))
+      .sort((a, b) => {
+        const d = value(b) - value(a)
+        return d !== 0 ? d * dir : Number(b.player.elo) - Number(a.player.elo)
+      })
+  }, [rows, query, rankedOnly, sort])
+
+  // FLIP: when the order changes, slide each row from where it was to where it is.
+  useLayoutEffect(() => {
+    const body = bodyRef.current
+    if (!body) return
+    const top = body.getBoundingClientRect().top
+    const next = new Map<string, number>()
+    body.querySelectorAll<HTMLElement>('tr[data-id]').forEach((tr) => {
+      const id = tr.dataset.id!
+      const offset = tr.getBoundingClientRect().top - top
+      next.set(id, offset)
+      const before = lastOffsets.current.get(id)
+      if (before !== undefined && !reducedMotion() && Math.abs(before - offset) > 1) {
+        tr.animate(
+          [{ transform: `translateY(${before - offset}px)` }, { transform: 'none' }],
+          { duration: 340, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+        )
+      }
+    })
+    lastOffsets.current = next
+  }, [visible])
+
+  const toggleSort = (key: SortKey) =>
+    setSort((s) => (s.key === key ? { key, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: 'desc' }))
 
   return (
     <div className="lg-page">
-      {/* ── Hero ── */}
-      <header className="lg-hero lg-dark lg-bleed">
-        <picture className="lg-hero__photo">
-          <source
-            media="(min-width: 768px)"
-            srcSet="/assets/img/photo-f49625596-1280.jpg 1280w, /assets/img/photo-f49625596-960.jpg 960w"
-            sizes="100vw"
-          />
-          <img
-            src="/assets/img/photo-f49625596-500.jpg"
-            srcSet="/assets/img/photo-f49625596-500.jpg 500w"
-            sizes="100vw"
-            alt="A table tennis bat and ball resting on the table"
-            fetchPriority="high"
-            decoding="async"
-          />
-        </picture>
-        <div className="lg-hero__inner">
-          <div className="lg-hero__copy">
-            <h1 className="lg-h1">Club standings</h1>
-            <p className="lg-lede">
-              Eleven-point singles. Every match logged, every point counted.
-            </p>
-            <div className="lg-actions">
-              <Link to="/matches/new" className="lg-btn lg-btn--primary">
-                Record a match
-              </Link>
-              {!currentPlayer && (
-                <Link to="/signup" className="lg-btn lg-btn--light">
-                  Join the club
-                </Link>
-              )}
-            </div>
-          </div>
-          <dl className="lg-tally" aria-label="Club totals">
-            <div>
-              <dt>Members</dt>
-              <dd>{loading ? '–' : players.length}</dd>
-            </div>
-            <div>
-              <dt>Matches</dt>
-              <dd>{loading ? '–' : matches.length}</dd>
-            </div>
-            <div>
-              <dt>Points</dt>
-              <dd>{loading ? '–' : totalPointsPlayed}</dd>
-            </div>
-          </dl>
+      <header className="lg-pagehead">
+        <div>
+          <h1 className="lg-h1">Club standings</h1>
+          <p className="lg-sub">Ranked by ELO. Every match logged, every point counted.</p>
         </div>
+        <Link to="/matches/new" className="lg-btn lg-btn--primary">
+          <Plus width={16} height={16} aria-hidden="true" />
+          Record a match
+        </Link>
       </header>
 
-      {/* ── Leading three ── */}
-      {showPodium && (
-        <section className="lg-gap" aria-labelledby="podium-heading">
-          <h2 id="podium-heading" className="lg-sr">Leading players</h2>
-          <div className="lg-podium">
+      <dl className="cl-stats" aria-label="Club statistics">
+        {stats.map((s) => (
+          <div key={s.label} className="cl-stat">
+            <dt>{s.label}</dt>
+            <dd>{loading ? '–' : s.value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      {podium.length === 3 && !loading && (
+        <section aria-labelledby="podium-heading">
+          <h2 id="podium-heading" className="lg-sr">Top three players</h2>
+          <div className="cl-podium">
             {podium.map((row, i) => (
-              <Link
-                key={row.player.id}
-                to={`/players/${row.player.id}`}
-                className={`lg-podium__item${i === 0 ? ' lg-podium__first' : ''}`}
-              >
-                <span className="lg-podium__rank" aria-hidden="true">{i + 1}</span>
-                <span>
-                  <span className="lg-podium__name">{row.player.name}</span>
-                  <span className="lg-podium__meta">
-                    <span className="lg-sr">Rank {i + 1}. </span>
-                    {row.matchesWon}–{row.matchesLost} record, {row.winRate.toFixed(1)}% wins
-                  </span>
-                </span>
-              </Link>
+              <PodiumCard key={row.player.id} row={row} place={(i + 1) as 1 | 2 | 3} />
             ))}
           </div>
         </section>
       )}
 
-      {/* ── Full ranking ── */}
-      <section className="lg-gap" aria-labelledby="rankings-heading">
+      <section aria-labelledby="rankings-heading" className="lg-gap">
         <div className="lg-head">
           <div>
             <h2 id="rankings-heading" className="lg-h2">Player rankings</h2>
-            <p className="lg-sub">
-              Select a player to see their record against every member.
-            </p>
+            <p className="lg-sub">Click a column to sort. Select a player for their full record.</p>
           </div>
         </div>
 
@@ -178,21 +310,13 @@ export function LeaderboardPage() {
               className="lg-input"
             />
           </div>
-          <div className="lg-inline">
-            <label htmlFor="leaderboard-sort" className="lg-label">Sort by</label>
-            <select
-              id="leaderboard-sort"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortField)}
-              className="lg-select lg-select--auto"
-            >
-              <option value="wins">Total wins</option>
-              <option value="pointsScored">Career points</option>
-              <option value="pointDiff">Point difference</option>
-              <option value="oneGame">1-game wins</option>
-              <option value="threeGame">3-game wins</option>
-              <option value="fiveGame">5-game wins</option>
-            </select>
+          <div role="group" aria-label="Which players to show" className="lg-seg">
+            <button type="button" aria-pressed={!rankedOnly} onClick={() => setRankedOnly(false)}>
+              Everyone
+            </button>
+            <button type="button" aria-pressed={rankedOnly} onClick={() => setRankedOnly(true)}>
+              {PROVISIONAL_BELOW}+ matches
+            </button>
           </div>
         </div>
 
@@ -210,9 +334,9 @@ export function LeaderboardPage() {
               Try again
             </button>
           </div>
-        ) : rows.length === 0 ? (
+        ) : visible.length === 0 ? (
           <div className="lg-empty">
-            {players.length === 0 ? (
+            {rows.length === 0 ? (
               <>
                 <h3 className="lg-h2">No players yet</h3>
                 <p className="lg-sub">The standings fill in as soon as members join and play.</p>
@@ -220,60 +344,86 @@ export function LeaderboardPage() {
               </>
             ) : (
               <>
-                <h3 className="lg-h2">No match for “{query.trim()}”</h3>
-                <p className="lg-sub">Check the spelling or clear the search to see everyone.</p>
-                <button type="button" className="lg-btn" onClick={() => setQuery('')}>
-                  Clear search
+                <h3 className="lg-h2">No players match</h3>
+                <p className="lg-sub">Try a different search, or show everyone.</p>
+                <button
+                  type="button"
+                  className="lg-btn"
+                  onClick={() => {
+                    setQuery('')
+                    setRankedOnly(false)
+                  }}
+                >
+                  Clear filters
                 </button>
               </>
             )}
           </div>
         ) : (
-          <div tabIndex={0} role="region" aria-labelledby="leaderboard-caption" className="lg-tablewrap">
-            <table className="lg-table lg-stack">
+          <div tabIndex={0} role="region" aria-labelledby="leaderboard-caption" className="cl-tablewrap">
+            <table className="cl-table">
               <caption id="leaderboard-caption" className="lg-sr">
-                Eleven Point League global leaderboard
+                Club leaderboard, sortable by column
               </caption>
               <thead>
                 <tr>
+                  <th scope="col" className="cl-col-rank">#</th>
                   <th scope="col">Player</th>
-                  <th scope="col">W–L</th>
-                  <th scope="col">Win %</th>
-                  <th scope="col">Pts won</th>
-                  <th scope="col">Pts lost</th>
-                  <th scope="col">+/−</th>
-                  <th scope="col">1G</th>
-                  <th scope="col">3G</th>
-                  <th scope="col">5G</th>
+                  <SortTh label="ELO" field="elo" sort={sort} onSort={toggleSort} className="cl-col-elo" />
+                  <SortTh label="W–L" field="wins" sort={sort} onSort={toggleSort} />
+                  <SortTh label="Win %" field="winRate" sort={sort} onSort={toggleSort} className="cl-hide-sm" />
+                  <SortTh label="Matches" field="played" sort={sort} onSort={toggleSort} className="cl-hide-sm" />
+                  <SortTh label="Pts won" field="pointsWon" sort={sort} onSort={toggleSort} className="cl-hide-sm" />
+                  <th scope="col" className="cl-hide-sm">Pts lost</th>
+                  <SortTh label="+/−" field="pointDiff" sort={sort} onSort={toggleSort} className="cl-hide-sm" />
                 </tr>
               </thead>
-              <tbody>
-                {rows.map((row, idx) => (
-                  <tr key={row.player.id} className={currentPlayer?.id === row.player.id ? 'is-you' : undefined}>
-                    <th scope="row">
-                      <div className="lg-player">
-                        <span className="lg-player__rank" aria-label={`Rank ${idx + 1}`}>{idx + 1}</span>
+              <tbody ref={bodyRef}>
+                {visible.map((row) => {
+                  const isYou = currentPlayer?.id === row.player.id
+                  const range = eloRange.max - eloRange.min
+                  const pct = row.rank === null ? 0 : range === 0 ? 100 : 12 + ((row.elo - eloRange.min) / range) * 88
+                  return (
+                    <tr key={row.player.id} data-id={row.player.id} className={isYou ? 'is-you' : undefined}>
+                      <td className="cl-col-rank">
+                        {row.rank === null ? (
+                          <span className="lg-muted">—</span>
+                        ) : (
+                          <span className={`cl-rank${row.rank <= 3 ? ` cl-rank--${row.rank}` : ''}`}>
+                            <span className="lg-sr">Rank </span>
+                            {row.rank}
+                          </span>
+                        )}
+                      </td>
+                      <th scope="row">
                         <div className="lg-player__tags">
                           <Link to={`/players/${row.player.id}`} className="lg-player__name">
                             {row.player.name}
                           </Link>
-                          {currentPlayer?.id === row.player.id && <span className="lg-you">You</span>}
-                          <ExpertiseBadge level={row.player.expertise} />
+                          {isYou && <span className="lg-you">You</span>}
+                          {row.played === 0 ? (
+                            <span className="lg-chip">Unranked</span>
+                          ) : row.played < PROVISIONAL_BELOW ? (
+                            <span className="lg-chip" title={`Fewer than ${PROVISIONAL_BELOW} matches played`}>
+                              Provisional
+                            </span>
+                          ) : null}
+                          <span className="cl-hide-sm"><ExpertiseBadge level={row.player.expertise} /></span>
                         </div>
-                      </div>
-                    </th>
-                    <td data-label="W–L">{row.matchesWon}–{row.matchesLost}</td>
-                    <td data-label="Win %">
-                      {row.matchesPlayed > 0 ? `${row.winRate.toFixed(1)}%` : '—'}
-                    </td>
-                    <td data-label="Pts won" className="lg-win"><strong>{row.pointsScored}</strong></td>
-                    <td data-label="Pts lost" className="lg-lose">{row.pointsLost}</td>
-                    <td data-label="+/−" className={diffClass(row.pointDiff)}>{signed(row.pointDiff)}</td>
-                    <td data-label="1-game wins">{row.oneGameWins}</td>
-                    <td data-label="3-game wins">{row.threeGameWins}</td>
-                    <td data-label="5-game wins">{row.fiveGameWins}</td>
-                  </tr>
-                ))}
+                      </th>
+                      <td className="cl-col-elo">
+                        <span className="cl-elo-val">{row.elo}</span>
+                        <span className="cl-bar" aria-hidden="true"><i style={{ width: `${pct}%` }} /></span>
+                      </td>
+                      <td>{row.wins}–{row.losses}</td>
+                      <td className="cl-hide-sm">{row.played > 0 ? `${row.winRate.toFixed(1)}%` : '—'}</td>
+                      <td className="cl-hide-sm">{row.played}</td>
+                      <td className="cl-hide-sm lg-win"><strong>{row.pointsWon}</strong></td>
+                      <td className="cl-hide-sm lg-lose">{row.pointsLost}</td>
+                      <td className={`cl-hide-sm ${diffClass(row.pointDiff)}`}>{signed(row.pointDiff)}</td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>

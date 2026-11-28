@@ -14,6 +14,7 @@ import {
   computeLeaderboard,
   getPlayedGames,
 } from '../lib/ttRules'
+import { PROVISIONAL_BELOW, eloDelta, formatDelta } from '../lib/elo'
 import type {
   ExpertiseLevel,
   Match,
@@ -112,6 +113,12 @@ export function PlayerProfilePage() {
     if (!player) return null
     return computeLeaderboard(players, matches).find((s) => s.player.id === player.id) ?? null
   }, [player, players, matches])
+
+  const eloStanding = useMemo(() => {
+    if (!player || player.matches_played === 0) return null
+    const ranked = players.filter((p) => p.matches_played > 0)
+    return { rank: ranked.filter((p) => Number(p.elo) > Number(player.elo)).length + 1, total: ranked.length }
+  }, [player, players])
 
   const headToHeadRows = useMemo(() => {
     if (!player) return []
@@ -338,6 +345,14 @@ export function PlayerProfilePage() {
       {/* ── Career sheet ── */}
       <section className="lg-sheet" aria-label="Career statistics">
         <div className="lg-sheet__cell lg-sheet__cell--lead">
+          <p className="lg-sheet__label">ELO rating</p>
+          <p className="lg-sheet__val">{Math.round(Number(player.elo))}</p>
+          <p className="lg-sheet__note">
+            {eloStanding ? `Rank ${eloStanding.rank} of ${eloStanding.total}` : 'Unranked until the first match'}
+            {player.matches_played > 0 && player.matches_played < PROVISIONAL_BELOW && ' · provisional'}
+          </p>
+        </div>
+        <div className="lg-sheet__cell">
           <p className="lg-sheet__label">Match record</p>
           <p className="lg-sheet__val">{careerStats.matchesWon}–{careerStats.matchesLost}</p>
           <p className="lg-sheet__note">
@@ -458,6 +473,9 @@ export function PlayerProfilePage() {
               const opponent = playerMap.get(opponentId)
               const didWin = match.winner_id === player.id
               const playedGames = getPlayedGames(match)
+              const delta = isP1
+                ? eloDelta(match.player1_elo_before, match.player1_elo_after)
+                : eloDelta(match.player2_elo_before, match.player2_elo_after)
 
               return (
                 <li key={match.id} className={didWin ? 'is-win' : 'is-loss'}>
@@ -469,6 +487,11 @@ export function PlayerProfilePage() {
                       vs <Link to={`/players/${opponentId}`}>{opponent?.name ?? 'Unknown'}</Link>
                     </span>
                     <span className="lg-muted">Best of {match.best_of}</span>
+                    {delta !== null && (
+                      <span className={`cl-elo cl-elo--${delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat'}`}>
+                        {formatDelta(delta)} ELO
+                      </span>
+                    )}
                   </div>
 
                   <div className="lg-match__chips" style={{ margin: 0 }}>

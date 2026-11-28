@@ -103,7 +103,7 @@ export function Navbar() {
               fontSize: '0.9375rem',
               fontWeight: 700,
               letterSpacing: '-0.01em',
-              color: 'white',
+              color: 'black',
             }}
           >
             Eleven Point League

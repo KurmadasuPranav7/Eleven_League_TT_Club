@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router'
-import { CheckCircle2, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, CheckCircle2, Minus, Plus, Trash2 } from 'lucide-react'
 import { useAuth } from '../context/useAuth'
 import { deleteMatch, fetchMatches, fetchPlayers } from '../lib/clubApi'
+import { eloDelta } from '../lib/elo'
 import { getPlayedGames } from '../lib/ttRules'
 import type { Match, Player } from '../types/club'
 
@@ -15,6 +16,22 @@ const FORMATS: { value: FormatFilter; label: string }[] = [
   { value: '5', label: 'Best of 5' },
   { value: '7+', label: '7+' },
 ]
+
+function EloChange({ name, delta }: { name: string; delta: number }) {
+  const tone = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat'
+  return (
+    <span className={`cl-elo cl-elo--${tone}`}>
+      {delta > 0 ? (
+        <ArrowUp width={13} height={13} aria-hidden="true" />
+      ) : delta < 0 ? (
+        <ArrowDown width={13} height={13} aria-hidden="true" />
+      ) : (
+        <Minus width={13} height={13} aria-hidden="true" />
+      )}
+      {name} {delta > 0 ? `gained ${delta} ELO` : delta < 0 ? `lost ${-delta} ELO` : 'had no ELO change'}
+    </span>
+  )
+}
 
 /**
  * Match log: a month-grouped ledger with game-by-game scores.
@@ -225,6 +242,8 @@ export function MatchesPage() {
                   const when = new Date(match.played_at)
                   const p1Won = match.winner_id === match.player1_id
                   const p2Won = match.winner_id === match.player2_id
+                  const e1 = eloDelta(match.player1_elo_before, match.player1_elo_after)
+                  const e2 = eloDelta(match.player2_elo_before, match.player2_elo_after)
 
                   return (
                     <li key={match.id} className="lg-match">
@@ -258,6 +277,13 @@ export function MatchesPage() {
                             </span>
                           ))}
                         </div>
+
+                        {e1 !== null && e2 !== null && (
+                          <p className="cl-eloline">
+                            <EloChange name={p1?.name ?? 'Unknown'} delta={e1} />
+                            <EloChange name={p2?.name ?? 'Unknown'} delta={e2} />
+                          </p>
+                        )}
 
                         {(ref || match.notes) && (
                           <p className="lg-match__meta">

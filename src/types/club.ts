@@ -13,6 +13,13 @@ export interface Player {
   bio: string | null
   role: PlayerRole
   created_at: string
+  elo: number
+  rd: number
+  matches_played: number
+  matches_won: number
+  points_won: number
+  points_lost: number
+  last_played_at: string | null
 }
 
 export interface PlayerContact {
@@ -40,6 +47,10 @@ export interface Match {
   winner_id: string
   played_at: string
   notes: string | null
+  player1_elo_before: number | null
+  player1_elo_after: number | null
+  player2_elo_before: number | null
+  player2_elo_after: number | null
   games: MatchGame[]
 }
 

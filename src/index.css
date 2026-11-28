@@ -1,43 +1,61 @@
 @import "tailwindcss";
 
 /* ==========================================================================
-   Eleven Point League — global layer
+   Eleven Point League: global layer (minimalist, Mist palette, light)
    Tokens, base, navbar, page shell, footer.
    Page-level styling lives in styles/league.css (import it AFTER this file).
+   The navbar's behaviour rules (popover, anchor positioning, measuring) are
+   unchanged from before; only colours and shape were restyled.
    ========================================================================== */
 
 :root {
-  /* palette */
-  --lg-table: #0b3a4a;
-  --lg-table-2: #115168;
-  --lg-ball: #f26a1b;
-  --lg-ball-deep: #a8420a;
-  --lg-chalk: #fbfbf8;
-  --lg-bg: #eef1ef;
-  --lg-surface: #ffffff;
-  --lg-ink: #10242b;
-  --lg-ink-2: #465b62;
-  --lg-ink-3: #5a6c72;
-  --lg-line: #d5dcd9;
-  --lg-line-2: #e6ebe9;
-  --lg-win: #14724a;
-  --lg-lose: #b3261e;
-  --lg-display: 'Anybody', 'Arial Narrow', Impact, sans-serif;
-  --lg-body: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color-scheme: light;
 
-  /* full-bleed heroes cancel the main element's top padding */
+  /* MIST palette (greige, mist, slate, warm brown) */
+  --lg-bg: #f2f2f1;            /* page */
+  --lg-surface: #ffffff;       /* cards */
+  --lg-sunken: #f7f7f6;        /* table heads, inset areas */
+  --lg-hover: #ebeae7;         /* hover / subtle fills */
+  --lg-greige: #c6c1bb;
+  --lg-mist: #bdbeba;
+  --lg-accent: #5d6169;        /* slate: primary actions, active states */
+  --lg-accent-deep: #464a51;   /* pressed / scoreboard */
+  --lg-warm: #706354;          /* warm brown: secondary accent */
+
+  --lg-ink: #2a2d33;           /* body text: deepened slate */
+  --lg-ink-2: #5d6169;         /* secondary text */
+  --lg-ink-3: #706354;         /* captions and labels */
+  --lg-line: #d9d6d1;
+  --lg-line-2: #e6e4e0;
+  --lg-line-strong: #c6c1bb;
+  --lg-edge: #8b8e94;          /* 3:1 boundary for inputs */
+  --lg-win: #3f6b4f;
+  --lg-win-bg: #edf3ee;
+  --lg-lose: #9b3d36;
+  --lg-lose-bg: #f6ebe9;
+  --lg-radius: 10px;
+
+  /* type */
+  --lg-display: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --lg-body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* page shell top padding */
   --lg-shell-y: 2rem;
 
-  /* legacy aliases: anything still using the old tokens (e.g. SetupRequired)
-     picks up the new palette automatically */
+  /* legacy names, mapped onto the new palette so older components still render */
+  --lg-table: var(--lg-accent);
+  --lg-table-2: var(--lg-accent-deep);
+  --lg-ball: var(--lg-accent);
+  --lg-ball-deep: var(--lg-accent-deep);
+  --lg-chalk: #ffffff;
   --bg: var(--lg-bg);
   --surface: var(--lg-surface);
   --surface2: var(--lg-line-2);
   --ink: var(--lg-ink);
   --ink-muted: var(--lg-ink-2);
   --ink-faint: var(--lg-ink-3);
-  --accent: var(--lg-table);
-  --accent-h: var(--lg-table-2);
+  --accent: var(--lg-accent);
+  --accent-h: var(--lg-accent-deep);
   --win: var(--lg-win);
   --lose: var(--lg-lose);
   --hairline: var(--lg-line);
@@ -69,7 +87,7 @@
   a { color: inherit; }
 
   :focus-visible {
-    outline: 3px solid var(--lg-table);
+    outline: 2px solid var(--lg-ink);
     outline-offset: 3px;
     border-radius: 2px;
   }
@@ -87,21 +105,24 @@
   z-index: 50;
   padding: 0.75rem 1rem;
   border-radius: 8px;
-  background: var(--lg-ball);
-  color: var(--lg-ink);
-  font-weight: 700;
+  background: var(--lg-accent);
+  color: #fff;
+  font-weight: 600;
   text-decoration: none;
   transition: inset-block-start 0.15s ease;
 }
-.skip-link:focus { inset-block-start: 0.75rem; outline-color: var(--lg-ink); }
+.skip-link:focus { inset-block-start: 0.75rem; outline-color: var(--lg-ink); outline-offset: 2px; }
 
-/* ─── NAVBAR (re-skin; behaviour rules unchanged) ─── */
+/* ─── NAVBAR ─── */
 .site-header {
   position: sticky;
   inset-block-start: 0;
   z-index: 30;
-  background-color: var(--lg-table);
-  color: var(--lg-chalk);
+  background-color: rgba(242, 242, 241, 0.88);
+  -webkit-backdrop-filter: saturate(1.4) blur(10px);
+  backdrop-filter: saturate(1.4) blur(10px);
+  border-block-end: 1px solid var(--lg-line);
+  color: var(--lg-ink);
 }
 
 .site-header.is-measuring * { transition: none !important; }
@@ -114,28 +135,25 @@
   max-inline-size: 76rem;
   margin-inline: auto;
   padding: 0 1rem;
-  block-size: 4rem;
+  block-size: 3.75rem;
 }
 @media (min-width: 640px) { .header-inner { padding-inline: 1.5rem; } }
 .header-inner > * { flex-shrink: 0; white-space: nowrap; }
 
-.site-header :focus-visible { outline-color: var(--lg-ball); }
-
-/* the ball */
+/* the mark */
 .logo-mark {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: var(--lg-ball);
-  color: var(--lg-ink);
+  background: var(--lg-accent);
+  color: #fff;
   font-family: var(--lg-display);
-  font-stretch: 125%;
-  font-size: 0.8125rem;
-  font-weight: 900;
+  font-size: 0.75rem;
+  font-weight: 700;
   letter-spacing: -0.02em;
 }
 
@@ -144,9 +162,9 @@
   position: relative;
   display: inline-block;
   padding: 0.35rem 0;
-  font-size: 0.9375rem;
+  font-size: 0.9rem;
   font-weight: 500;
-  color: rgba(251, 251, 248, 0.82);
+  color: var(--lg-ink-2);
   text-decoration: none;
   transition: color 0.15s ease;
 }
@@ -155,35 +173,35 @@
   position: absolute;
   inset-inline-start: 0;
   inset-block-end: -4px;
-  block-size: 3px;
+  block-size: 2px;
   inline-size: 0;
-  background: var(--lg-ball);
+  background: var(--lg-accent);
   transition: inline-size 0.2s ease;
 }
-.nav-link:hover { color: var(--lg-chalk); }
+.nav-link:hover { color: var(--lg-ink); }
 .nav-link:hover::after,
 .nav-link.active::after,
 .nav-link[aria-current="page"]::after { inline-size: 100%; }
 .nav-link.active,
-.nav-link[aria-current="page"] { color: var(--lg-chalk); font-weight: 700; }
+.nav-link[aria-current="page"] { color: var(--lg-ink); font-weight: 650; }
 
 .nav-cta {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  min-block-size: 2.5rem;
-  padding: 0.5rem 1.1rem;
-  border: 2px solid var(--lg-ball);
+  min-block-size: 2.25rem;
+  padding: 0.4rem 1rem;
+  border: 1px solid var(--lg-accent);
   border-radius: 8px;
-  background: var(--lg-ball);
-  color: var(--lg-ink);
-  font-size: 0.875rem;
-  font-weight: 700;
+  background: var(--lg-accent);
+  color: #fff;
+  font-size: 0.85rem;
+  font-weight: 600;
   text-decoration: none;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
-.nav-cta:hover { background: var(--lg-chalk); border-color: var(--lg-chalk); color: var(--lg-ink); }
+.nav-cta:hover { background: var(--lg-accent-deep); border-color: var(--lg-accent-deep); color: #fff; }
 
 /* menu button (narrow mode) */
 .site-header .menu-button {
@@ -191,24 +209,24 @@
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  min-block-size: 2.5rem;
-  padding: 0.4rem 0.9rem;
-  border: 2px solid rgba(251, 251, 248, 0.6);
+  min-block-size: 2.25rem;
+  padding: 0.35rem 0.85rem;
+  border: 1px solid var(--lg-line);
   border-radius: 8px;
-  background: transparent;
-  color: var(--lg-chalk);
-  font-size: 0.875rem;
+  background: #fff;
+  color: var(--lg-ink);
+  font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 0.12s;
+  transition: background-color 0.12s, border-color 0.12s;
 }
-.site-header .menu-button:hover { background: rgba(251, 251, 248, 0.12); }
+.site-header .menu-button:hover { background: var(--lg-hover); border-color: var(--lg-ink); }
 
 /* popover panel (narrow mode) */
 .site-header .site-menu {
   position: fixed;
   inset: auto;
-  inset-block-start: 4.75rem;
+  inset-block-start: 4.5rem;
   inset-block-start: anchor(--menu-button bottom);
   inset-inline-end: 1rem;
   inline-size: min(85dvw, 18rem);
@@ -221,13 +239,12 @@
   list-style: none;
   overflow: auto;
   border: 1px solid var(--lg-line);
-  border-radius: 10px;
-  background-color: var(--lg-surface);
+  border-radius: 12px;
+  background-color: #fff;
   color: var(--lg-ink);
-  box-shadow: 0 14px 32px -8px rgba(11, 58, 74, 0.35);
+  box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.25);
 }
 .site-header .site-menu:is(:popover-open, .\:popover-open) { display: grid; gap: 0.125rem; }
-.site-header:not(.is-wide) .site-menu :focus-visible { outline-color: var(--lg-table); }
 
 @media (prefers-reduced-motion: no-preference) {
   .site-header:not(.is-wide) .site-menu {
@@ -272,10 +289,10 @@
   min-block-size: 2.75rem;
   padding: 0.65rem 0.85rem;
   border: none;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: var(--lg-ink);
-  font-size: 0.9375rem;
+  font-size: 0.9rem;
   font-weight: 500;
   text-align: left;
   text-decoration: none;
@@ -283,23 +300,23 @@
   transition: background-color 0.1s;
 }
 .site-header:not(.is-wide) .site-menu li a:hover,
-.site-header:not(.is-wide) .site-menu li button:hover { background: var(--lg-line-2); }
+.site-header:not(.is-wide) .site-menu li button:hover { background: var(--lg-hover); }
 .site-header:not(.is-wide) .site-menu li a[aria-current="page"] {
-  background: var(--lg-line-2);
-  font-weight: 700;
-  box-shadow: inset 3px 0 0 var(--lg-ball);
+  background: var(--lg-hover);
+  font-weight: 650;
+  box-shadow: inset 3px 0 0 var(--lg-warm);
 }
 .site-header:not(.is-wide) .nav-link::after { display: none; }
 .site-header:not(.is-wide) .site-menu li a.nav-cta,
 .site-header:not(.is-wide) .site-menu li button.nav-cta {
   margin-block-start: 0.25rem;
-  background: var(--lg-ball);
-  color: var(--lg-ink);
-  font-weight: 700;
+  background: var(--lg-accent);
+  color: #fff;
+  font-weight: 600;
   text-align: center;
 }
 .site-header:not(.is-wide) .site-menu li a.nav-cta:hover,
-.site-header:not(.is-wide) .site-menu li button.nav-cta:hover { background: var(--lg-ink); color: var(--lg-chalk); }
+.site-header:not(.is-wide) .site-menu li button.nav-cta:hover { background: var(--lg-accent-deep); color: #fff; }
 
 @media (forced-colors: active) {
   .site-nav a[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
@@ -319,7 +336,7 @@
 @media (min-width: 640px) { .page-main { padding-inline: 1.5rem; } }
 
 /* ─── FOOTER ─── */
-.site-footer { background: var(--lg-ink); color: rgba(251, 251, 248, 0.78); }
+.site-footer { background: var(--lg-hover); color: var(--lg-ink-2); border-block-start: 1px solid var(--lg-line); }
 .site-footer__inner {
   display: flex;
   flex-wrap: wrap;
@@ -328,35 +345,35 @@
   gap: 1rem 2.5rem;
   max-inline-size: 76rem;
   margin-inline: auto;
-  padding: 2.5rem 1rem;
-  font-size: 0.875rem;
+  padding: 2rem 1rem;
+  font-size: 0.85rem;
 }
 @media (min-width: 640px) { .site-footer__inner { padding-inline: 1.5rem; } }
 .site-footer__brand {
   font-family: var(--lg-display);
-  font-stretch: 125%;
-  font-weight: 800;
-  font-size: 1.375rem;
+  font-weight: 700;
+  font-size: 1.125rem;
+  letter-spacing: -0.02em;
   line-height: 1.1;
-  color: var(--lg-chalk);
+  color: var(--lg-ink);
 }
 .site-footer__note { max-inline-size: 34rem; }
-.site-footer :focus-visible { outline-color: var(--lg-ball); }
 
-/* ─── Legacy primitives (kept so components I haven't seen, e.g. SetupRequired, still render) ─── */
-.card { border: 1px solid var(--lg-line); background: var(--lg-surface); border-radius: 10px; padding: 1.5rem; }
+/* ─── Legacy primitives (kept so components such as SetupRequired still render) ─── */
+.card { border: 1px solid var(--lg-line); background: var(--lg-surface); border-radius: var(--lg-radius); padding: 1.5rem; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
-  min-height: 2.75rem; padding: 0.6rem 1.15rem; border: 2px solid var(--lg-ink); border-radius: 8px;
-  background: transparent; color: var(--lg-ink); font: 600 0.9375rem/1.1 var(--lg-body);
-  text-decoration: none; cursor: pointer; transition: background-color 0.15s, color 0.15s;
+  min-height: 2.5rem; padding: 0.55rem 1.1rem; border: 1px solid var(--lg-line); border-radius: 8px;
+  background: #fff; color: var(--lg-ink); font: 600 0.9rem/1.1 var(--lg-body);
+  text-decoration: none; cursor: pointer; transition: background-color 0.15s, color 0.15s, border-color 0.15s;
 }
-.btn:hover:not(:disabled) { background: var(--lg-ink); color: var(--lg-chalk); }
+.btn:hover:not(:disabled) { border-color: var(--lg-ink); background: var(--lg-hover); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.btn-primary { background: var(--lg-ball); border-color: var(--lg-ball); color: var(--lg-ink); }
-.btn-secondary { background: transparent; }
+.btn-primary { background: var(--lg-accent); border-color: var(--lg-accent); color: #fff; }
+.btn-primary:hover:not(:disabled) { background: var(--lg-accent-deep); border-color: var(--lg-accent-deep); }
+.btn-secondary { background: #fff; }
 .btn-danger { border-color: var(--lg-lose); color: var(--lg-lose); }
-.alert { padding: 0.85rem 1rem; border-inline-start: 4px solid; border-radius: 0 8px 8px 0; font-size: 0.9375rem; }
-.alert-error { background: #fbe6e4; border-color: var(--lg-lose); color: #7a1812; }
-.alert-success { background: #e1f2e8; border-color: var(--lg-win); color: #0b4a2e; }
-.alert-info { background: var(--lg-line-2); border-color: var(--lg-table); color: var(--lg-ink); }
+.alert { padding: 0.8rem 1rem; border: 1px solid var(--lg-line); border-radius: 8px; font-size: 0.9rem; }
+.alert-error { background: var(--lg-lose-bg); border-color: #e3c4c0; color: #7a2e28; }
+.alert-success { background: var(--lg-win-bg); border-color: #bfd3c4; color: #2f5a3f; }
+.alert-info { background: var(--lg-surface); border-color: var(--lg-line); color: var(--lg-ink); }

@@ -11,6 +11,10 @@ import type {
   VisitFrequency,
 } from '../types/club'
 
+const PLAYER_COLUMNS =
+  'id, auth_user_id, name, expertise, play_style, visit_frequency, bio, role, created_at, ' +
+  'elo, rd, matches_played, matches_won, points_won, points_lost, last_played_at'
+
 function requireSupabase() {
   if (!supabase) {
     throw new Error('Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.')
@@ -22,7 +26,7 @@ export async function fetchPlayers(): Promise<Player[]> {
   const client = requireSupabase()
   const { data, error } = await client
     .from('players')
-    .select('id, auth_user_id, name, expertise, play_style, visit_frequency, bio, role, created_at')
+    .select(PLAYER_COLUMNS)
     .order('name', { ascending: true })
 
   if (error) throw new Error(error.message)
@@ -33,7 +37,10 @@ export async function fetchMatches(): Promise<Match[]> {
   const client = requireSupabase()
   const { data: matchRows, error: matchError } = await client
     .from('matches')
-    .select('id, player1_id, player2_id, referee_id, best_of, winner_id, played_at, notes')
+    .select(
+      'id, player1_id, player2_id, referee_id, best_of, winner_id, played_at, notes, ' +
+        'player1_elo_before, player1_elo_after, player2_elo_before, player2_elo_after',
+    )
     .order('played_at', { ascending: false })
 
   if (matchError) throw new Error(matchError.message)
@@ -104,7 +111,7 @@ export async function updateOwnProfile(payload: UpdateProfilePayload): Promise<P
       bio: payload.bio?.trim() || null,
     })
     .eq('id', payload.playerId)
-    .select('id, auth_user_id, name, expertise, play_style, visit_frequency, bio, role, created_at')
+    .select(PLAYER_COLUMNS)
     .single()
 
   if (error) throw new Error(error.message)
