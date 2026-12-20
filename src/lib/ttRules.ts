@@ -46,6 +46,61 @@ export function validateGameScore(p1Points: number, p2Points: number): GameValid
   }
 }
 
+export interface ServeState {
+  server: 1 | 2
+  isDeuce: boolean
+  serveNumber: 1 | 2
+  servesPerTurn: 1 | 2
+}
+
+/**
+ * Returns the default first server for a 0-based game index,
+ * alternating each game based on who served first in Game 1.
+ */
+export function getFirstServerForGame(
+  gameIndex: number,
+  game1FirstServer: 1 | 2,
+): 1 | 2 {
+  if (gameIndex % 2 === 0) return game1FirstServer
+  return game1FirstServer === 1 ? 2 : 1
+}
+
+/**
+ * Determines who is currently serving in an 11-point table tennis game.
+ * Switches every 2 points during normal play and every 1 point at deuce (10-10+).
+ */
+export function getServeState(
+  p1Points: number,
+  p2Points: number,
+  firstServer: 1 | 2,
+): ServeState {
+  const safeP1 = Math.max(0, p1Points)
+  const safeP2 = Math.max(0, p2Points)
+  const otherServer: 1 | 2 = firstServer === 1 ? 2 : 1
+  const isDeuce = safeP1 >= 10 && safeP2 >= 10
+
+  if (isDeuce) {
+    const deucePoints = safeP1 + safeP2 - 20
+    const server = deucePoints % 2 === 0 ? firstServer : otherServer
+    return {
+      server,
+      isDeuce: true,
+      serveNumber: 1,
+      servesPerTurn: 1,
+    }
+  }
+
+  const totalPoints = safeP1 + safeP2
+  const turn = Math.floor(totalPoints / 2) % 2
+  const server = turn === 0 ? firstServer : otherServer
+  return {
+    server,
+    isDeuce: false,
+    serveNumber: ((totalPoints % 2) + 1) as 1 | 2,
+    servesPerTurn: 2,
+  }
+}
+
 export interface MatchProgress {
   neededToWin: number
   p1GamesWon: number

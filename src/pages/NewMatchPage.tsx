@@ -1,14 +1,49 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { ArrowLeftRight, CheckCircle2, Minus, Plus, RotateCcw } from 'lucide-react'
 import { useAuth } from '../context/useAuth'
-import { fetchPlayers, recordMatch } from '../lib/clubApi'
-import { evaluateMatchGames, validateGameScore } from '../lib/ttRules'
+import { completeSessionMatchSlot, fetchPlayers, recordMatch } from '../lib/clubApi'
+import {
+  evaluateMatchGames,
+  getFirstServerForGame,
+  getServeState,
+  validateGameScore,
+} from '../lib/ttRules'
 import type { MatchGameInput, Player } from '../types/club'
 
 const PRESET_FORMATS = [1, 3, 5, 7, 9] as const
 type EntryMode = 'sheet' | 'live'
 type Side = 'player1_points' | 'player2_points'
+
+function TableTennisBatIcon({ light = false }: { light?: boolean }) {
+  return (
+    <svg
+      className="lg-bat"
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      role="img"
+      aria-label="Serving"
+    >
+      <circle cx="10.5" cy="9.5" r="6.5" fill={light ? '#f7b267' : 'var(--lg-accent)'} />
+      <path
+        d="M15.1 14.1L20 19"
+        stroke={light ? '#ffffff' : 'var(--lg-ink)'}
+        strokeWidth="3"
+        strokeLinecap="round"
+      />
+      <circle
+        cx="18.8"
+        cy="6.2"
+        r="2.1"
+        fill={light ? '#ffffff' : '#ffffff'}
+        stroke={light ? '#f7b267' : 'var(--lg-accent)'}
+        strokeWidth="1.2"
+      />
+    </svg>
+  )
+}
 
 function createEmptyGames(count: number): MatchGameInput[] {
   return Array.from({ length: count }, () => ({ player1_points: 0, player2_points: 0 }))
@@ -19,7 +54,17 @@ function createEmptyGames(count: number): MatchGameInput[] {
  */
 export function NewMatchPage() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { currentPlayer } = useAuth()
+
+  const linkedSessionId = searchParams.get('session')
+  const linkedSlotId = searchParams.get('slot')
+  const presetP1 = searchParams.get('p1')
+  const presetP2 = searchParams.get('p2')
+  const presetBestOfParam = searchParams.get('bestOf')
+  const presetBestOfNum = presetBestOfParam ? parseInt(presetBestOfParam, 10) : NaN
+  const hasValidPresetBestOf =
+    Number.isInteger(presetBestOfNum) && presetBestOfNum >= 1 && presetBestOfNum % 2 === 1
 
   const [players, setPlayers] = useState<Player[]>([])
   const [loadingPlayers, setLoadingPlayers] = useState(true)
@@ -28,11 +73,24 @@ export function NewMatchPage() {
   const [player1Id, setPlayer1Id] = useState('')
   const [player2Id, setPlayer2Id] = useState('')
   const [refereeOverride, setRefereeOverride] = useState<string | null>(null)
-  const [bestOfPreset, setBestOfPreset] = useState<number | 'custom'>(3)
-  const [customBestOf, setCustomBestOf] = useState(11)
-  const [entryMode, setEntryMode] = useState<EntryMode>('sheet')
-  const [rawGames, setRawGames] = useState<MatchGameInput[]>(() => createEmptyGames(3))
+  const [bestOfPreset, setBestOfPreset] = useState<number | 'custom'>(() => {
+    if (!hasValidPresetBestOf) return 3
+    return (PRESET_FORMATS as readonly number[]).includes(presetBestOfNum)
+      ? presetBestOfNum
+      : 'custom'
+  })
+  const [customBestOf, setCustomBestOf] = useState(() =>
+    hasValidPresetBestOf ? presetBestOfNum : 11,
+  )
+  const [entryMode, setEntryMode] = useState<EntryMode>(() =>
+    linkedSessionId ? 'live' : 'sheet',
+  )
+  const [rawGames, setRawGames] = useState<MatchGameInput[]>(() =>
+    createEmptyGames(hasValidPresetBestOf ? presetBestOfNum : 3),
+  )
   const [activeLiveGameIdx, setActiveLiveGameIdx] = useState(0)
+  const [game1FirstServer, setGame1FirstServer] = useState<1 | 2>(1)
+  const [firstServerOverrides, setFirstServerOverrides] = useState<Record<number, 1 | 2>>({})
   const [notes, setNotes] = useState('')
 
   const [submitting, setSubmitting] = useState(false)
@@ -45,8 +103,13 @@ export function NewMatchPage() {
         if (!active) return
         setPlayers(list)
         if (list.length >= 2) {
-          setPlayer1Id(list[0].id)
-          setPlayer2Id(list[1].id)
+          const validP1 = presetP1 && list.some((p) => p.id === presetP1) ? presetP1 : list[0].id
+          const validP2 =
+            presetP2 && presetP2 !== validP1 && list.some((p) => p.id === presetP2)
+              ? presetP2
+              : list.find((p) => p.id !== validP1)?.id ?? list[1].id
+          setPlayer1Id(validP1)
+          setPlayer2Id(validP2)
         }
       })
       .catch((err: unknown) => {
@@ -58,7 +121,7 @@ export function NewMatchPage() {
       })
 
     return () => { active = false }
-  }, [])
+  }, [presetP1, presetP2])
 
   const refereeId = refereeOverride !== null ? refereeOverride : (currentPlayer?.id ?? '')
 
@@ -107,6 +170,14 @@ export function NewMatchPage() {
   const swapSides = () => {
     setPlayer1Id(player2Id)
     setPlayer2Id(player1Id)
+    setGame1FirstServer((prev) => (prev === 1 ? 2 : 1))
+    setFirstServerOverrides((prev) => {
+      const next: Record<number, 1 | 2> = {}
+      for (const [k, v] of Object.entries(prev)) {
+        next[Number(k)] = v === 1 ? 2 : 1
+      }
+      return next
+    })
     setRawGames(() =>
       games.map((g) => ({ player1_points: g.player2_points, player2_points: g.player1_points })),
     )
@@ -115,6 +186,44 @@ export function NewMatchPage() {
   const liveGame = games[safeLiveGameIdx] ?? { player1_points: 0, player2_points: 0 }
   const liveGameCheck = validateGameScore(liveGame.player1_points, liveGame.player2_points)
   const liveLocked = progress.clinchedAtIndex !== null && safeLiveGameIdx > progress.clinchedAtIndex
+  const defaultFirstServer = getFirstServerForGame(safeLiveGameIdx, game1FirstServer)
+  const currentGameFirstServer = firstServerOverrides[safeLiveGameIdx] ?? defaultFirstServer
+  const isFirstServerOverridden = firstServerOverrides[safeLiveGameIdx] !== undefined
+  const serveState = getServeState(
+    liveGame.player1_points,
+    liveGame.player2_points,
+    currentGameFirstServer,
+  )
+  const servingSlot =
+    entryMode === 'live' && !liveGameCheck.valid && !liveLocked ? serveState.server : null
+  const serverName = serveState.server === 1 ? name1 : name2
+  const canChangeFirstServer =
+    liveGame.player1_points === 0 && liveGame.player2_points === 0 && !liveLocked
+
+  const setFirstServerForCurrentGame = (slot: 1 | 2) => {
+    if (!canChangeFirstServer) return
+    if (safeLiveGameIdx === 0) {
+      setGame1FirstServer(slot)
+      setFirstServerOverrides((prev) => {
+        if (!(0 in prev)) return prev
+        const next = { ...prev }
+        delete next[0]
+        return next
+      })
+      return
+    }
+    setFirstServerOverrides((prev) => ({ ...prev, [safeLiveGameIdx]: slot }))
+  }
+
+  const clearCurrentGameOverride = () => {
+    if (!canChangeFirstServer) return
+    setFirstServerOverrides((prev) => {
+      if (!(safeLiveGameIdx in prev)) return prev
+      const next = { ...prev }
+      delete next[safeLiveGameIdx]
+      return next
+    })
+  }
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
@@ -137,7 +246,7 @@ export function NewMatchPage() {
 
     setSubmitting(true)
     try {
-      await recordMatch({
+      const matchId = await recordMatch({
         player1Id,
         player2Id,
         refereeId: refereeId || null,
@@ -145,7 +254,14 @@ export function NewMatchPage() {
         games: progress.playedGames,
         notes,
       })
-      navigate('/matches', { state: { saved: true } })
+      if (linkedSlotId) {
+        await completeSessionMatchSlot(linkedSlotId, matchId)
+      }
+      if (linkedSessionId) {
+        navigate(`/play/${linkedSessionId}`, { state: { saved: true } })
+      } else {
+        navigate('/matches', { state: { saved: true } })
+      }
     } catch (err: unknown) {
       setSubmitError(err instanceof Error ? err.message : 'Could not save the match.')
     } finally {
@@ -208,11 +324,23 @@ export function NewMatchPage() {
         <div className="lg-board__row">
           <span className={`lg-board__name lg-board__name--a${progress.winnerSlot === 1 ? ' is-winner' : ''}`}>
             {name1}
+            {servingSlot === 1 && (
+              <>
+                {' '}
+                <TableTennisBatIcon light />
+              </>
+            )}
           </span>
           <span className="lg-board__score" aria-label={`${progress.p1GamesWon} games to ${progress.p2GamesWon}`}>
             {progress.p1GamesWon}<i>–</i>{progress.p2GamesWon}
           </span>
           <span className={`lg-board__name lg-board__name--b${progress.winnerSlot === 2 ? ' is-winner' : ''}`}>
+            {servingSlot === 2 && (
+              <>
+                <TableTennisBatIcon light />
+                {' '}
+              </>
+            )}
             {name2}
           </span>
         </div>
@@ -402,40 +530,92 @@ export function NewMatchPage() {
                 </button>
               </div>
 
+              <div className="lg-servebar" role="region" aria-label={`Serving order for game ${safeLiveGameIdx + 1}`}>
+                <div className="lg-servebar__pick">
+                  <span className="lg-servebar__label">
+                    First serve (G{safeLiveGameIdx + 1})
+                  </span>
+                  <div className="lg-seg" role="group" aria-label="First server">
+                    <button
+                      type="button"
+                      disabled={!canChangeFirstServer}
+                      aria-pressed={currentGameFirstServer === 1}
+                      onClick={() => setFirstServerForCurrentGame(1)}
+                    >
+                      {name1}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canChangeFirstServer}
+                      aria-pressed={currentGameFirstServer === 2}
+                      onClick={() => setFirstServerForCurrentGame(2)}
+                    >
+                      {name2}
+                    </button>
+                  </div>
+                  {safeLiveGameIdx > 0 && isFirstServerOverridden && (
+                    <button
+                      type="button"
+                      disabled={!canChangeFirstServer}
+                      className="lg-btn lg-btn--sm"
+                      onClick={clearCurrentGameOverride}
+                    >
+                      Auto
+                    </button>
+                  )}
+                </div>
+                {servingSlot !== null ? (
+                  <span className={`lg-servebar__meta${serveState.isDeuce ? ' is-deuce' : ''}`}>
+                    {serveState.isDeuce
+                      ? 'Deuce · 1 serve each'
+                      : `Serve ${serveState.serveNumber} of ${serveState.servesPerTurn}`}
+                  </span>
+                ) : (
+                  <span className="lg-servebar__meta">Game complete</span>
+                )}
+              </div>
+
               <p className="lg-sr" aria-live="polite">
-                Game {safeLiveGameIdx + 1}: {name1} {liveGame.player1_points}, {name2} {liveGame.player2_points}
+                Game {safeLiveGameIdx + 1}: {name1} {liveGame.player1_points}, {name2} {liveGame.player2_points}.
+                {servingSlot !== null ? ` ${serverName} serving.` : ''}
               </p>
 
               <div className="lg-pads">
                 {([
-                  { side: 'player1_points', name: name1, value: liveGame.player1_points },
-                  { side: 'player2_points', name: name2, value: liveGame.player2_points },
-                ] as const).map((pad) => (
-                  <div key={pad.side} className="lg-pad">
-                    <p className="lg-pad__name">{pad.name}</p>
-                    <span key={pad.value} className="lg-digit" aria-hidden="true">{pad.value}</span>
-                    <div className="lg-pad__btns">
-                      <button
-                        type="button"
-                        aria-label={`Subtract a point from ${pad.name}`}
-                        onClick={() => adjustLivePoint(pad.side, -1)}
-                        className="lg-btn lg-btn--icon"
-                      >
-                        <Minus width={18} height={18} aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={liveLocked}
-                        aria-label={`Add a point to ${pad.name}`}
-                        onClick={() => adjustLivePoint(pad.side, 1)}
-                        className="lg-btn lg-btn--primary"
-                      >
-                        <Plus width={18} height={18} aria-hidden="true" />
-                        Point
-                      </button>
+                  { slot: 1, side: 'player1_points', name: name1, value: liveGame.player1_points },
+                  { slot: 2, side: 'player2_points', name: name2, value: liveGame.player2_points },
+                ] as const).map((pad) => {
+                  const isServing = servingSlot === pad.slot
+                  return (
+                    <div key={pad.side} className={`lg-pad${isServing ? ' is-serving' : ''}`}>
+                      <p className="lg-pad__name">
+                        <span>{pad.name}</span>
+                        {isServing && <TableTennisBatIcon />}
+                      </p>
+                      <span key={pad.value} className="lg-digit" aria-hidden="true">{pad.value}</span>
+                      <div className="lg-pad__btns">
+                        <button
+                          type="button"
+                          aria-label={`Subtract a point from ${pad.name}`}
+                          onClick={() => adjustLivePoint(pad.side, -1)}
+                          className="lg-btn lg-btn--icon"
+                        >
+                          <Minus width={18} height={18} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={liveLocked}
+                          aria-label={`Add a point to ${pad.name}`}
+                          onClick={() => adjustLivePoint(pad.side, 1)}
+                          className="lg-btn lg-btn--primary"
+                        >
+                          <Plus width={18} height={18} aria-hidden="true" />
+                          Point
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
 
               {liveGameCheck.valid && !progress.winnerSlot && safeLiveGameIdx + 1 < effectiveBestOf && (

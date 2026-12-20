@@ -281,8 +281,68 @@
 .lg-stackform { display: grid; gap: 1.1rem; }
 .lg-swap { display: flex; justify-content: center; margin-block: -0.35rem; }
 .lg-pads { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-block: 1rem; }
-.lg-pad { display: grid; gap: 0.6rem; justify-items: center; text-align: center; padding: 1rem; background: #fff; border: 1px solid var(--lg-line); border-radius: 14px; }
-.lg-pad__name { font-weight: 650; overflow-wrap: anywhere; }
+.lg-pad { display: grid; gap: 0.6rem; justify-items: center; text-align: center; padding: 1rem; background: #fff; border: 1px solid var(--lg-line); border-radius: 14px; transition: border-color 140ms ease, box-shadow 140ms ease; }
+.lg-pad.is-serving { border-color: var(--lg-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--lg-accent) 18%, transparent); }
+.lg-pad__name { display: inline-flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0.4rem; font-weight: 650; overflow-wrap: anywhere; }
+.lg-bat { flex-shrink: 0; display: inline-block; vertical-align: middle; }
+.lg-servebar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; padding: 0.65rem 0.85rem; margin-block: 0.5rem 0; background: #fff; border: 1px solid var(--lg-line); border-radius: 10px; }
+.lg-servebar__pick { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.lg-servebar__label { font-size: 0.8125rem; font-weight: 600; color: var(--lg-ink-2, var(--lg-ink)); }
+.lg-servebar__meta { font-size: 0.8125rem; font-weight: 600; color: var(--lg-accent); font-variant-numeric: tabular-nums; }
+.lg-servebar__meta.is-deuce { text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.75rem; }
+
+/* ---------- ELO history chart ---------- */
+.lg-chartcard { background: #fff; border: 1px solid var(--lg-line); border-radius: 14px; padding: clamp(0.75rem, 2.5vw, 1.25rem); }
+.lg-chartwrap { position: relative; width: 100%; }
+.lg-chart { display: block; width: 100%; height: auto; overflow: visible; }
+.lg-chart__grid { stroke: var(--lg-line); stroke-width: 1; }
+.lg-chart__baseline { stroke: var(--lg-ink-3); stroke-width: 1; stroke-dasharray: 4 4; opacity: 0.55; }
+.lg-chart__line { fill: none; stroke: var(--lg-accent); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.lg-chart__crosshair { stroke: var(--lg-line); stroke-width: 1.25; }
+.lg-chart__axis { fill: var(--lg-ink-3); font-family: var(--lg-body); font-size: 11px; font-variant-numeric: tabular-nums; }
+.lg-chart__dot { stroke: #fff; stroke-width: 2; cursor: pointer; transition: r 120ms ease; outline: none; }
+.lg-chart__dot--win { fill: var(--lg-win); }
+.lg-chart__dot--lose { fill: var(--lg-lose); }
+.lg-chart__dot--start { fill: var(--lg-ink-3); }
+.lg-chart__dot.is-active, .lg-chart__dot:focus-visible { stroke: var(--lg-accent); stroke-width: 2.5; }
+.lg-chart__tooltip {
+  position: absolute; pointer-events: none; z-index: 4;
+  min-width: 9.5rem; padding: 0.55rem 0.7rem;
+  background: #fff; border: 1px solid var(--lg-line); border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
+  font-size: 0.8125rem; line-height: 1.35;
+}
+.lg-chart__tiprating { font-weight: 700; color: var(--lg-ink); font-size: 0.9rem; }
+.lg-chart__tipmeta { color: var(--lg-ink-2); margin-top: 0.1rem; }
+.lg-chart__tipdate { color: var(--lg-ink-3); font-size: 0.75rem; margin-top: 0.1rem; }
+
+/* ---------- play sessions & tournaments ---------- */
+.lg-playcard { background: #fff; border: 1px solid var(--lg-line); border-radius: 14px; padding: clamp(1rem, 3vw, 1.5rem); }
+.lg-playgrid { display: grid; gap: 1rem; grid-template-columns: 1fr; }
+@media (min-width: 640px) { .lg-playgrid { grid-template-columns: 1fr auto; align-items: end; } }
+.lg-sessionlist { display: grid; gap: 0.6rem; }
+.lg-sessionrow {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  padding: 1rem 1.15rem; background: #fff; border: 1px solid var(--lg-line); border-radius: 12px;
+  text-decoration: none; transition: border-color 140ms ease, background-color 140ms ease;
+}
+.lg-sessionrow:hover { border-color: var(--lg-ink); background: var(--lg-hover); }
+.lg-sessionrow__main { display: grid; gap: 0.3rem; min-width: 0; }
+.lg-sessionrow__top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; }
+.lg-sessionrow__name { font-weight: 650; font-size: 1rem; color: var(--lg-ink); overflow-wrap: anywhere; }
+.lg-sessionrow__meta { display: flex; flex-wrap: wrap; gap: 0.4rem 0.9rem; font-size: 0.8125rem; color: var(--lg-ink-3); }
+.lg-sessionrow__meta span { display: inline-flex; align-items: center; gap: 0.3rem; }
+.lg-slotrow {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem;
+  padding: 0.85rem 1rem; background: #fff; border: 1px solid var(--lg-line); border-radius: 10px;
+}
+.lg-slotrow.is-skipped { opacity: 0.6; }
+.lg-slotrow.is-completed { background: var(--lg-hover); }
+.lg-slotrow__info { display: flex; align-items: center; gap: 0.85rem; min-width: 0; }
+.lg-slotrow__num { font-size: 0.8125rem; font-weight: 600; color: var(--lg-ink-3); min-width: 2rem; }
+.lg-slotrow__players { font-size: 0.95rem; overflow-wrap: anywhere; }
+.lg-slotrow__players .is-winner { font-weight: 700; }
+.lg-slotrow__meta { font-size: 0.75rem; color: var(--lg-ink-3); margin-top: 0.1rem; }
 .lg-digit { font-weight: 800; font-size: clamp(3.75rem, 14vw, 6rem); line-height: 1; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; animation: lg-tick 0.22s ease-out; }
 .lg-pad__btns { display: grid; grid-template-columns: 3rem 1fr; gap: 0.5rem; width: 100%; }
 .lg-pad .lg-btn { min-height: 3.25rem; }

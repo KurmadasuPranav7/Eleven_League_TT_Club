@@ -8,6 +8,8 @@ import { MatchesPage } from './pages/MatchesPage'
 import { NewMatchPage } from './pages/NewMatchPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { PlayerProfilePage } from './pages/PlayerProfilePage'
+import { PlayPage } from './pages/PlayPage'
+import { PlaySessionPage } from './pages/PlaySessionPage'
 import { SignUpPage } from './pages/SignUpPage'
 import './league.css'
 
@@ -21,6 +23,8 @@ const router = createBrowserRouter([
       { path: 'login', element: <LoginPage /> },
       { path: 'matches', element: <MatchesPage /> },
       { path: 'matches/new', element: <NewMatchPage /> },
+      { path: 'play', element: <PlayPage /> },
+      { path: 'play/:id', element: <PlaySessionPage /> },
       { path: 'players/:id', element: <PlayerProfilePage /> },
       { path: 'admin', element: <AdminPage /> },
       { path: '*', element: <NotFoundPage /> },

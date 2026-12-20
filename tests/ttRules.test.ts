@@ -4,6 +4,8 @@ import {
   computeHeadToHead,
   computeLeaderboard,
   evaluateMatchGames,
+  getFirstServerForGame,
+  getServeState,
   validateGameScore,
 } from '../src/lib/ttRules.ts'
 import type { Match, Player } from '../src/types/club.ts'
@@ -116,4 +118,87 @@ test('computeLeaderboard and computeHeadToHead aggregate career and opponent sta
   assert.equal(aliceVsBob.pointsWon, 39)
   assert.equal(aliceVsBob.pointsLost, 29)
   assert.equal(aliceVsBob.currentStreak, 'L1')
+})
+
+test('getFirstServerForGame alternates games cleanly', () => {
+  assert.equal(getFirstServerForGame(0, 1), 1)
+  assert.equal(getFirstServerForGame(1, 1), 2)
+  assert.equal(getFirstServerForGame(2, 1), 1)
+  assert.equal(getFirstServerForGame(3, 1), 2)
+
+  assert.equal(getFirstServerForGame(0, 2), 2)
+  assert.equal(getFirstServerForGame(1, 2), 1)
+  assert.equal(getFirstServerForGame(2, 2), 2)
+})
+
+test('getServeState switches every 2 points normally and every 1 point at deuce', () => {
+  // Normal 2-point rotation starting with Player 1
+  assert.deepEqual(getServeState(0, 0, 1), {
+    server: 1,
+    isDeuce: false,
+    serveNumber: 1,
+    servesPerTurn: 2,
+  })
+  assert.deepEqual(getServeState(1, 0, 1), {
+    server: 1,
+    isDeuce: false,
+    serveNumber: 2,
+    servesPerTurn: 2,
+  })
+  assert.deepEqual(getServeState(1, 1, 1), {
+    server: 2,
+    isDeuce: false,
+    serveNumber: 1,
+    servesPerTurn: 2,
+  })
+  assert.deepEqual(getServeState(2, 1, 1), {
+    server: 2,
+    isDeuce: false,
+    serveNumber: 2,
+    servesPerTurn: 2,
+  })
+  assert.deepEqual(getServeState(3, 1, 1), {
+    server: 1,
+    isDeuce: false,
+    serveNumber: 1,
+    servesPerTurn: 2,
+  })
+
+  // Just before deuce (10-9 = 19 total points -> Player 2 serving 2nd serve)
+  assert.deepEqual(getServeState(10, 9, 1), {
+    server: 2,
+    isDeuce: false,
+    serveNumber: 2,
+    servesPerTurn: 2,
+  })
+
+  // Deuce (10-10+ switches every 1 point)
+  assert.deepEqual(getServeState(10, 10, 1), {
+    server: 1,
+    isDeuce: true,
+    serveNumber: 1,
+    servesPerTurn: 1,
+  })
+  assert.deepEqual(getServeState(11, 10, 1), {
+    server: 2,
+    isDeuce: true,
+    serveNumber: 1,
+    servesPerTurn: 1,
+  })
+  assert.deepEqual(getServeState(11, 11, 1), {
+    server: 1,
+    isDeuce: true,
+    serveNumber: 1,
+    servesPerTurn: 1,
+  })
+  assert.deepEqual(getServeState(12, 11, 1), {
+    server: 2,
+    isDeuce: true,
+    serveNumber: 1,
+    servesPerTurn: 1,
+  })
+
+  // Starting with Player 2 at deuce
+  assert.equal(getServeState(10, 10, 2).server, 2)
+  assert.equal(getServeState(10, 11, 2).server, 1)
 })

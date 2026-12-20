@@ -1,5 +1,7 @@
 import { supabase } from './supabase'
 import type {
+  ClubSession,
+  ClubSessionMatch,
   ExpertiseLevel,
   Match,
   MatchGame,
@@ -8,8 +10,15 @@ import type {
   PlayerContact,
   PlayerRole,
   PlayStyle,
+  SessionKind,
+  SessionStatus,
   VisitFrequency,
 } from '../types/club'
+import {
+  generateFixedMatchPairs,
+  generateRoundRobinPairs,
+  orderMatchesForFairRest,
+} from './scheduler'
 
 // Keep these as single string literals: Supabase's types read the column list from the
 // literal itself, so joining strings with + would turn the result into an error type.
@@ -142,5 +151,205 @@ export async function updatePlayerRole(playerId: string, role: PlayerRole): Prom
 export async function deleteMatch(matchId: string): Promise<void> {
   const client = requireSupabase()
   const { error } = await client.from('matches').delete().eq('id', matchId)
+  if (error) throw new Error(error.message)
+}
+
+// =============================================================================
+// Play Sessions (Casual Cycles & Tournaments)
+// =============================================================================
+
+export async function cleanupExpiredCasualSessions(): Promise<void> {
+  const client = requireSupabase()
+  await client.rpc('cleanup_expired_casual_sessions')
+}
+
+export async function fetchClubSessions(): Promise<ClubSession[]> {
+  const client = requireSupabase()
+  const nowIso = new Date().toISOString()
+  const { data, error } = await client
+    .from('club_sessions')
+    .select('id, kind, name, status, best_of, matches_per_player, cycle_number, player_ids, created_by, created_at, expires_at')
+    .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
+    .order('created_at', { ascending: false })
+
+  if (error) throw new Error(error.message)
+  return (data ?? []) as ClubSession[]
+}
+
+export async function fetchClubSessionDetail(
+  sessionId: string,
+): Promise<{ session: ClubSession | null; slots: ClubSessionMatch[] }> {
+  const client = requireSupabase()
+  const nowIso = new Date().toISOString()
+
+  const { data: sessionData, error: sessionError } = await client
+    .from('club_sessions')
+    .select('id, kind, name, status, best_of, matches_per_player, cycle_number, player_ids, created_by, created_at, expires_at')
+    .eq('id', sessionId)
+    .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
+    .maybeSingle()
+
+  if (sessionError) throw new Error(sessionError.message)
+  if (!sessionData) return { session: null, slots: [] }
+
+  const { data: slotRows, error: slotError } = await client
+    .from('club_session_matches')
+    .select('id, session_id, cycle_number, match_order, player1_id, player2_id, match_id, status, completed_at')
+    .eq('session_id', sessionId)
+    .order('cycle_number', { ascending: true })
+    .order('match_order', { ascending: true })
+
+  if (slotError) throw new Error(slotError.message)
+  return {
+    session: sessionData as ClubSession,
+    slots: (slotRows ?? []) as ClubSessionMatch[],
+  }
+}
+
+export interface CreateClubSessionPayload {
+  kind: SessionKind
+  name: string
+  bestOf: number
+  playerIds: string[]
+  matchesPerPlayer?: number | null
+  createdBy: string | null
+}
+
+export async function createClubSession(
+  payload: CreateClubSessionPayload,
+): Promise<ClubSession> {
+  const client = requireSupabase()
+  // Best-effort cleanup of expired 24h casual cycles.
+  await cleanupExpiredCasualSessions()
+
+  const expiresAt =
+    payload.kind === 'casual'
+      ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+      : null
+
+  const rawPairs =
+    payload.kind === 'fixed_matches'
+      ? generateFixedMatchPairs(payload.playerIds, payload.matchesPerPlayer ?? 2)
+      : generateRoundRobinPairs(payload.playerIds, 1)
+
+  const orderedPairs = orderMatchesForFairRest(rawPairs)
+
+  const { data: created, error: createError } = await client
+    .from('club_sessions')
+    .insert({
+      kind: payload.kind,
+      name: payload.name.trim(),
+      status: 'active',
+      best_of: payload.bestOf,
+      matches_per_player: payload.kind === 'fixed_matches' ? payload.matchesPerPlayer ?? 2 : null,
+      cycle_number: 1,
+      player_ids: payload.playerIds,
+      created_by: payload.createdBy,
+      expires_at: expiresAt,
+    })
+    .select('id, kind, name, status, best_of, matches_per_player, cycle_number, player_ids, created_by, created_at, expires_at')
+    .single()
+
+  if (createError) throw new Error(createError.message)
+  const session = created as ClubSession
+
+  const slotRows = orderedPairs.map((pair, idx) => ({
+    session_id: session.id,
+    cycle_number: 1,
+    match_order: idx + 1,
+    player1_id: pair.player1Id,
+    player2_id: pair.player2Id,
+    status: 'pending',
+  }))
+
+  const { error: slotsError } = await client.from('club_session_matches').insert(slotRows)
+  if (slotsError) throw new Error(slotsError.message)
+
+  return session
+}
+
+export async function repeatCasualCycle(
+  session: ClubSession,
+  existingSlots: ClubSessionMatch[],
+): Promise<ClubSessionMatch[]> {
+  const client = requireSupabase()
+  const nextCycle = session.cycle_number + 1
+  const lastSlot = existingSlots[existingSlots.length - 1]
+  const recentPlayers = lastSlot ? [lastSlot.player1_id, lastSlot.player2_id] : []
+
+  const rawPairs = generateRoundRobinPairs(session.player_ids, nextCycle)
+  const orderedPairs = orderMatchesForFairRest(rawPairs, recentPlayers)
+
+  const newRows = orderedPairs.map((pair, idx) => ({
+    session_id: session.id,
+    cycle_number: nextCycle,
+    match_order: idx + 1,
+    player1_id: pair.player1Id,
+    player2_id: pair.player2Id,
+    status: 'pending',
+  }))
+
+  const { data: inserted, error: insertError } = await client
+    .from('club_session_matches')
+    .insert(newRows)
+    .select('id, session_id, cycle_number, match_order, player1_id, player2_id, match_id, status, completed_at')
+
+  if (insertError) throw new Error(insertError.message)
+
+  const { error: updateError } = await client
+    .from('club_sessions')
+    .update({ cycle_number: nextCycle, status: 'active' })
+    .eq('id', session.id)
+
+  if (updateError) throw new Error(updateError.message)
+  return (inserted ?? []) as ClubSessionMatch[]
+}
+
+export async function completeSessionMatchSlot(
+  slotId: string,
+  matchId: string,
+): Promise<void> {
+  const client = requireSupabase()
+  const { error } = await client
+    .from('club_session_matches')
+    .update({
+      status: 'completed',
+      match_id: matchId,
+      completed_at: new Date().toISOString(),
+    })
+    .eq('id', slotId)
+
+  if (error) throw new Error(error.message)
+}
+
+export async function setSessionMatchSlotStatus(
+  slotId: string,
+  status: 'pending' | 'skipped',
+): Promise<void> {
+  const client = requireSupabase()
+  const { error } = await client
+    .from('club_session_matches')
+    .update({ status })
+    .eq('id', slotId)
+
+  if (error) throw new Error(error.message)
+}
+
+export async function updateClubSessionStatus(
+  sessionId: string,
+  status: SessionStatus,
+): Promise<void> {
+  const client = requireSupabase()
+  const { error } = await client
+    .from('club_sessions')
+    .update({ status })
+    .eq('id', sessionId)
+
+  if (error) throw new Error(error.message)
+}
+
+export async function deleteClubSession(sessionId: string): Promise<void> {
+  const client = requireSupabase()
+  const { error } = await client.from('club_sessions').delete().eq('id', sessionId)
   if (error) throw new Error(error.message)
 }
