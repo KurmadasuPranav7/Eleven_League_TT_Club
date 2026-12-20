@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
 import { CheckCircle2, Edit3, Save, X } from 'lucide-react'
 import { ExpertiseBadge } from '../components/ExpertiseBadge'
+import { EloHistoryChart } from '../components/EloHistoryChart'
 import { useAuth } from '../context/useAuth'
 import {
   fetchAdminContacts,
@@ -382,6 +383,14 @@ export function PlayerProfilePage() {
           </p>
         </div>
       </section>
+
+      {/* ── ELO history ── */}
+      <EloHistoryChart
+        playerId={player.id}
+        playerName={player.name}
+        matches={matches}
+        playerMap={playerMap}
+      />
 
       {/* ── Head-to-head ── */}
       <section className="lg-gap" aria-labelledby="h2h-heading">

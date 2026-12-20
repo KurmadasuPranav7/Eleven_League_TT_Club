@@ -147,6 +147,11 @@ export function Navbar() {
                 Matches
               </NavLink>
             </li>
+            <li>
+              <NavLink to="/play" className={navLinkClass}>
+                Play
+              </NavLink>
+            </li>
 
             {currentPlayer ? (
               <>

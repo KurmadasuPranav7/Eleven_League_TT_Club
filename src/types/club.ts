@@ -89,3 +89,45 @@ export interface HeadToHeadStats {
   currentStreak: string
   lastPlayedAt: string | null
 }
+
+export type SessionKind = 'casual' | 'round_robin' | 'fixed_matches'
+export type SessionStatus = 'active' | 'completed'
+export type SessionMatchStatus = 'pending' | 'completed' | 'skipped'
+
+export interface ClubSession {
+  id: string
+  kind: SessionKind
+  name: string
+  status: SessionStatus
+  best_of: number
+  matches_per_player: number | null
+  cycle_number: number
+  player_ids: string[]
+  created_by: string | null
+  created_at: string
+  expires_at: string | null
+}
+
+export interface ClubSessionMatch {
+  id: string
+  session_id: string
+  cycle_number: number
+  match_order: number
+  player1_id: string
+  player2_id: string
+  match_id: string | null
+  status: SessionMatchStatus
+  completed_at: string | null
+}
+
+export interface TournamentStanding {
+  player: Player
+  played: number
+  wins: number
+  losses: number
+  gamesWon: number
+  gamesLost: number
+  pointsWon: number
+  pointsLost: number
+  pointDiff: number
+}
