@@ -1,8 +1,10 @@
 import { getPlayedGames } from './ttRules.ts'
 import type {
+  ClubSession,
   ClubSessionMatch,
   Match,
   Player,
+  SessionMatchStage,
   TournamentStanding,
 } from '../types/club.ts'
 
@@ -223,6 +225,7 @@ export function computeTournamentStandings(
   }
 
   for (const slot of sessionMatches) {
+    if ((slot.stage ?? 'group') !== 'group') continue
     if (slot.status !== 'completed' || !slot.match_id) continue
     const match = matchesById.get(slot.match_id)
     if (!match) continue
@@ -270,4 +273,124 @@ export function computeTournamentStandings(
       if (b.pointDiff !== a.pointDiff) return b.pointDiff - a.pointDiff
       return a.player.name.localeCompare(b.player.name)
     })
+}
+
+export interface KnockoutSlotToCreate {
+  stage: Extract<SessionMatchStage, 'semi_final' | 'final'>
+  match_order: number
+  player1_id: string
+  player2_id: string
+}
+
+/**
+ * Returns the Best-of format for a given slot (group stage vs knockout override).
+ */
+export function getSlotBestOf(
+  session: Pick<ClubSession, 'best_of' | 'knockout_best_of'>,
+  slot: Pick<ClubSessionMatch, 'stage'>,
+): number {
+  const stage = slot.stage ?? 'group'
+  if (stage === 'semi_final' || stage === 'final') {
+    return session.knockout_best_of ?? session.best_of
+  }
+  return session.best_of
+}
+
+/**
+ * Determines whether knockout matches are ready to be auto-generated:
+ * - 4 players: Final only (#1 vs #2) once all group matches finish.
+ * - 5+ players: Semi-finals (#1 vs #4, #2 vs #3) once all group matches finish,
+ *   then Final (SF1 winner vs SF2 winner) once both semis are completed.
+ */
+export function getNextKnockoutSlots(
+  session: Pick<ClubSession, 'kind' | 'has_knockouts' | 'player_ids'>,
+  players: Player[],
+  sessionMatches: ClubSessionMatch[],
+  matchesById: Map<string, Match>,
+): KnockoutSlotToCreate[] {
+  if (session.kind === 'casual' || !session.has_knockouts) return []
+  if (session.player_ids.length < 4) return []
+
+  const groupSlots = sessionMatches.filter((s) => (s.stage ?? 'group') === 'group')
+  const semiSlots = sessionMatches
+    .filter((s) => s.stage === 'semi_final')
+    .sort((a, b) => a.match_order - b.match_order)
+  const finalSlots = sessionMatches.filter((s) => s.stage === 'final')
+
+  // 4-player tournament: skip semi-finals and go straight to Final (#1 vs #2).
+  if (session.player_ids.length === 4) {
+    if (groupSlots.length === 0 || finalSlots.length > 0) return []
+    const allGroupDone = groupSlots.every((s) => s.status !== 'pending')
+    if (!allGroupDone) return []
+
+    const standings = computeTournamentStandings(
+      session.player_ids,
+      players,
+      groupSlots,
+      matchesById,
+    )
+    if (standings.length < 2) return []
+
+    return [
+      {
+        stage: 'final',
+        match_order: 1,
+        player1_id: standings[0].player.id,
+        player2_id: standings[1].player.id,
+      },
+    ]
+  }
+
+  // 5+ player tournament: Step 1 -> create SF1 (#1 vs #4) and SF2 (#2 vs #3).
+  if (groupSlots.length > 0 && semiSlots.length === 0) {
+    const allGroupDone = groupSlots.every((s) => s.status !== 'pending')
+    if (!allGroupDone) return []
+
+    const standings = computeTournamentStandings(
+      session.player_ids,
+      players,
+      groupSlots,
+      matchesById,
+    )
+    if (standings.length < 4) return []
+
+    return [
+      {
+        stage: 'semi_final',
+        match_order: 1,
+        player1_id: standings[0].player.id,
+        player2_id: standings[3].player.id,
+      },
+      {
+        stage: 'semi_final',
+        match_order: 2,
+        player1_id: standings[1].player.id,
+        player2_id: standings[2].player.id,
+      },
+    ]
+  }
+
+  // 5+ player tournament: Step 2 -> create Final once both semi-finals are completed.
+  if (semiSlots.length === 2 && finalSlots.length === 0) {
+    const sf1 = semiSlots[0]
+    const sf2 = semiSlots[1]
+    if (sf1.status !== 'completed' || sf2.status !== 'completed') return []
+    if (!sf1.match_id || !sf2.match_id) return []
+
+    const m1 = matchesById.get(sf1.match_id)
+    const m2 = matchesById.get(sf2.match_id)
+    if (!m1?.winner_id || !m2?.winner_id) return []
+    if (m1.winner_id === m2.winner_id) return []
+
+    return [
+      {
+        stage: 'final',
+        match_order: 1,
+        player1_id: m1.winner_id,
+        player2_id: m2.winner_id,
+      },
+    ]
+  }
+
+  return []
 }

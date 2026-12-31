@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
-import { ArrowLeft, CheckCircle2, Play, Repeat, SkipForward, Trash2, Undo2 } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, Play, Repeat, SkipForward, Trash2, Trophy, Undo2 } from 'lucide-react'
 import { useAuth } from '../context/useAuth'
 import {
   deleteClubSession,
@@ -12,7 +12,7 @@ import {
   updateClubSessionStatus,
 } from '../lib/clubApi'
 import { eloDelta, formatDelta } from '../lib/elo'
-import { computeTournamentStandings } from '../lib/scheduler'
+import { computeTournamentStandings, getSlotBestOf } from '../lib/scheduler'
 import { getPlayedGames } from '../lib/ttRules'
 import type { ClubSession, ClubSessionMatch, Match, Player } from '../types/club'
 
@@ -82,22 +82,47 @@ export function PlaySessionPage() {
     [slots],
   )
 
+  const groupSlots = useMemo(
+    () => slots.filter((s) => (s.stage ?? 'group') === 'group'),
+    [slots],
+  )
+  const semiSlots = useMemo(
+    () =>
+      slots
+        .filter((s) => s.stage === 'semi_final')
+        .sort((a, b) => a.match_order - b.match_order),
+    [slots],
+  )
+  const finalSlot = useMemo(
+    () => slots.find((s) => s.stage === 'final') ?? null,
+    [slots],
+  )
+  const finalMatch = finalSlot?.match_id ? matchesById.get(finalSlot.match_id) : undefined
+  const champion = finalMatch?.winner_id ? playerMap.get(finalMatch.winner_id) : undefined
+
   const standings = useMemo(() => {
     if (!session || session.kind === 'casual') return []
-    return computeTournamentStandings(session.player_ids, players, slots, matchesById)
-  }, [session, players, slots, matchesById])
+    return computeTournamentStandings(session.player_ids, players, groupSlots, matchesById)
+  }, [session, players, groupSlots, matchesById])
 
   const slotsByCycle = useMemo(() => {
     const map = new Map<number, ClubSessionMatch[]>()
-    for (const slot of slots) {
+    for (const slot of groupSlots) {
       const list = map.get(slot.cycle_number) ?? []
       list.push(slot)
       map.set(slot.cycle_number, list)
     }
     return Array.from(map.entries()).sort((a, b) => a[0] - b[0])
-  }, [slots])
+  }, [groupSlots])
 
   const canManageSession = session ? session.kind === 'casual' || isAdmin : false
+
+  const slotLabel = (slot: ClubSessionMatch) => {
+    const stage = slot.stage ?? 'group'
+    if (stage === 'semi_final') return `Semi-Final ${slot.match_order}`
+    if (stage === 'final') return 'Final'
+    return `Cycle ${slot.cycle_number}, Match ${slot.match_order}`
+  }
 
   const buildPlayUrl = (slot: ClubSessionMatch) => {
     if (!session) return '/matches/new'
@@ -106,7 +131,7 @@ export function PlaySessionPage() {
       slot: slot.id,
       p1: slot.player1_id,
       p2: slot.player2_id,
-      bestOf: String(session.best_of),
+      bestOf: String(getSlotBestOf(session, slot)),
     })
     return `/matches/new?${params.toString()}`
   }
@@ -190,6 +215,9 @@ export function PlaySessionPage() {
   }
 
   const isTournament = session.kind !== 'casual'
+  const showKnockouts = isTournament && session.has_knockouts && session.player_ids.length >= 4
+  const isFourPlayerKnockout = session.player_ids.length === 4
+  const knockoutBestOf = session.knockout_best_of ?? session.best_of
 
   return (
     <div className="lg-page">
@@ -265,6 +293,16 @@ export function PlaySessionPage() {
         </div>
       )}
 
+      {/* ── Champion banner ── */}
+      {champion && (
+        <div className="lg-alert lg-alert--success" role="status" style={{ marginBlockEnd: '1.25rem' }}>
+          <Trophy width={18} height={18} aria-hidden="true" />
+          <span>
+            Tournament champion: <strong>{champion.name}</strong>
+          </span>
+        </div>
+      )}
+
       {/* ── Up next card ── */}
       {upNext ? (
         <section className="lg-board lg-dark" aria-label="Up next match" style={{ marginBlockEnd: '2rem' }}>
@@ -281,7 +319,7 @@ export function PlaySessionPage() {
           </div>
           <div className="lg-board__foot">
             <p className="lg-board__rule">
-              Up next · Cycle {upNext.cycle_number}, Match {upNext.match_order} · Best of {session.best_of}
+              Up next · {slotLabel(upNext)} · Best of {getSlotBestOf(session, upNext)}
             </p>
             <div className="lg-actions">
               <button
@@ -307,6 +345,148 @@ export function PlaySessionPage() {
             {session.kind === 'casual' && ' Tap "Repeat cycle" above to start another fair round.'}
           </p>
         </div>
+      )}
+
+      {/* ── Knockouts (Semi-Finals & Final) ── */}
+      {showKnockouts && (
+        <section style={{ marginBlockEnd: '2rem' }} aria-labelledby="knockouts-heading">
+          <div className="lg-head">
+            <div>
+              <h2 id="knockouts-heading" className="lg-h2">
+                {isFourPlayerKnockout ? 'Final' : 'Semi-Finals & Final'}
+              </h2>
+              <p className="lg-sub" style={{ fontSize: '0.875rem' }}>
+                {isFourPlayerKnockout
+                  ? `Top 2 from the group stage play the Final (Bo${knockoutBestOf}).`
+                  : `Top 4 advance (#1 vs #4, #2 vs #3) to the Semi-Finals and Final (Bo${knockoutBestOf}).`}
+              </p>
+            </div>
+          </div>
+
+          <div className="lg-sessionlist">
+            {!isFourPlayerKnockout &&
+              [1, 2].map((num) => {
+                const slot = semiSlots.find((s) => s.match_order === num)
+                if (!slot) {
+                  const seedHint = num === 1 ? '#1 vs #4' : '#2 vs #3'
+                  return (
+                    <div key={`sf-placeholder-${num}`} className="lg-slotrow">
+                      <div className="lg-slotrow__info">
+                        <span className="lg-slotrow__num lg-num">SF{num}</span>
+                        <div>
+                          <p className="lg-slotrow__players lg-muted">TBD ({seedHint})</p>
+                          <p className="lg-slotrow__meta">Unlocks automatically after group matches finish.</p>
+                        </div>
+                      </div>
+                      <span className="lg-chip">Pending group</span>
+                    </div>
+                  )
+                }
+
+                const p1 = playerMap.get(slot.player1_id)
+                const p2 = playerMap.get(slot.player2_id)
+                const recorded = slot.match_id ? matchesById.get(slot.match_id) : undefined
+                const games = recorded ? getPlayedGames(recorded) : []
+                const p1Games = games.filter((g) => g.player1_points > g.player2_points).length
+                const p2Games = games.filter((g) => g.player2_points > g.player1_points).length
+
+                return (
+                  <div key={slot.id} className={`lg-slotrow is-${slot.status}`}>
+                    <div className="lg-slotrow__info">
+                      <span className="lg-slotrow__num lg-num">SF{num}</span>
+                      <div>
+                        <p className="lg-slotrow__players">
+                          <span className={recorded?.winner_id === slot.player1_id ? 'is-winner' : ''}>
+                            {p1?.name ?? 'Unknown'}
+                          </span>
+                          {recorded ? (
+                            <strong className="lg-num"> {p1Games}–{p2Games} </strong>
+                          ) : (
+                            <span className="lg-muted"> vs </span>
+                          )}
+                          <span className={recorded?.winner_id === slot.player2_id ? 'is-winner' : ''}>
+                            {p2?.name ?? 'Unknown'}
+                          </span>
+                        </p>
+                        <p className="lg-slotrow__meta">Semi-Final {num} · Bo{knockoutBestOf}</p>
+                      </div>
+                    </div>
+                    <div className="lg-actions">
+                      {slot.status === 'pending' ? (
+                        <Link to={buildPlayUrl(slot)} className="lg-btn lg-btn--sm lg-btn--primary">
+                          Play
+                        </Link>
+                      ) : (
+                        <span className="lg-chip lg-chip--win">Done</span>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+
+            {!finalSlot ? (
+              <div className="lg-slotrow">
+                <div className="lg-slotrow__info">
+                  <span className="lg-slotrow__num">Final</span>
+                  <div>
+                    <p className="lg-slotrow__players lg-muted">
+                      {isFourPlayerKnockout ? 'TBD (#1 vs #2)' : 'TBD (Winner SF1 vs Winner SF2)'}
+                    </p>
+                    <p className="lg-slotrow__meta">
+                      {isFourPlayerKnockout
+                        ? 'Unlocks automatically after group matches finish.'
+                        : 'Unlocks automatically after both Semi-Finals finish.'}
+                    </p>
+                  </div>
+                </div>
+                <span className="lg-chip">
+                  {isFourPlayerKnockout ? 'Pending group' : 'Pending semis'}
+                </span>
+              </div>
+            ) : (
+              (() => {
+                const p1 = playerMap.get(finalSlot.player1_id)
+                const p2 = playerMap.get(finalSlot.player2_id)
+                const games = finalMatch ? getPlayedGames(finalMatch) : []
+                const p1Games = games.filter((g) => g.player1_points > g.player2_points).length
+                const p2Games = games.filter((g) => g.player2_points > g.player1_points).length
+
+                return (
+                  <div className={`lg-slotrow is-${finalSlot.status}`}>
+                    <div className="lg-slotrow__info">
+                      <span className="lg-slotrow__num">Final</span>
+                      <div>
+                        <p className="lg-slotrow__players">
+                          <span className={finalMatch?.winner_id === finalSlot.player1_id ? 'is-winner' : ''}>
+                            {p1?.name ?? 'Unknown'}
+                          </span>
+                          {finalMatch ? (
+                            <strong className="lg-num"> {p1Games}–{p2Games} </strong>
+                          ) : (
+                            <span className="lg-muted"> vs </span>
+                          )}
+                          <span className={finalMatch?.winner_id === finalSlot.player2_id ? 'is-winner' : ''}>
+                            {p2?.name ?? 'Unknown'}
+                          </span>
+                        </p>
+                        <p className="lg-slotrow__meta">Tournament Final · Bo{knockoutBestOf}</p>
+                      </div>
+                    </div>
+                    <div className="lg-actions">
+                      {finalSlot.status === 'pending' ? (
+                        <Link to={buildPlayUrl(finalSlot)} className="lg-btn lg-btn--sm lg-btn--primary">
+                          Play
+                        </Link>
+                      ) : (
+                        <span className="lg-chip lg-chip--win">Champion</span>
+                      )}
+                    </div>
+                  </div>
+                )
+              })()
+            )}
+          </div>
+        </section>
       )}
 
       {/* ── Tournament standings ── */}

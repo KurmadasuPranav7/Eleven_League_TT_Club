@@ -56,6 +56,8 @@ export function PlayPage() {
   const [name, setName] = useState('')
   const [bestOf, setBestOf] = useState<number>(3)
   const [matchesPerPlayer, setMatchesPerPlayer] = useState<number>(3)
+  const [hasKnockouts, setHasKnockouts] = useState(false)
+  const [knockoutBestOf, setKnockoutBestOf] = useState<number | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
@@ -135,6 +137,11 @@ export function PlayPage() {
         bestOf,
         playerIds: selectedIds,
         matchesPerPlayer: kind === 'fixed_matches' ? matchesPerPlayer : null,
+        hasKnockouts: kind !== 'casual' && hasKnockouts && selectedIds.length >= 4,
+        knockoutBestOf:
+          kind !== 'casual' && hasKnockouts && selectedIds.length >= 4
+            ? knockoutBestOf
+            : null,
         createdBy: currentPlayer?.id ?? null,
       })
       navigate(`/play/${created.id}`)
@@ -278,6 +285,64 @@ export function PlayPage() {
               </div>
             )}
 
+            {kind !== 'casual' && (
+              <div>
+                <div className="lg-head" style={{ marginBlockEnd: '0.4rem' }}>
+                  <span className="lg-label" style={{ margin: 0 }}>Knockouts</span>
+                  <div className="lg-seg" role="group" aria-label="Include knockouts">
+                    <button
+                      type="button"
+                      aria-pressed={!hasKnockouts || selectedIds.length < 4}
+                      onClick={() => setHasKnockouts(false)}
+                    >
+                      Off
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectedIds.length < 4}
+                      aria-pressed={hasKnockouts && selectedIds.length >= 4}
+                      onClick={() => setHasKnockouts(true)}
+                    >
+                      {selectedIds.length === 4 ? 'Final only' : 'Semi-finals & Final'}
+                    </button>
+                  </div>
+                </div>
+                <p className="lg-sub" style={{ fontSize: '0.8125rem' }}>
+                  {selectedIds.length < 4
+                    ? 'Select at least 4 players to enable knockouts.'
+                    : selectedIds.length === 4
+                      ? 'Auto-generates the Final (#1 vs #2) once all group matches finish.'
+                      : 'Auto-generates Semi-Finals (#1 vs #4, #2 vs #3) after groups, then the Final.'}
+                </p>
+                {hasKnockouts && selectedIds.length >= 4 && (
+                  <div style={{ marginBlockStart: '0.75rem' }}>
+                    <span className="lg-label">Knockout format</span>
+                    <div className="lg-pills" role="group" aria-label="Knockout match format">
+                      <button
+                        type="button"
+                        className="lg-pill"
+                        aria-pressed={knockoutBestOf === null}
+                        onClick={() => setKnockoutBestOf(null)}
+                      >
+                        Same (Bo{bestOf})
+                      </button>
+                      {BEST_OF_OPTIONS.map((num) => (
+                        <button
+                          key={num}
+                          type="button"
+                          className="lg-pill"
+                          aria-pressed={knockoutBestOf === num}
+                          onClick={() => setKnockoutBestOf(num)}
+                        >
+                          {num === 1 ? '1 game' : `Bo${num}`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div>
               <div className="lg-head" style={{ marginBlockEnd: '0.5rem' }}>
                 <span className="lg-label" style={{ margin: 0 }}>
@@ -405,6 +470,11 @@ export function PlayPage() {
                     <span className="lg-sessionrow__name">{session.name}</span>
                     <span className="lg-chip">{kindLabel(session.kind)}</span>
                     <span className="lg-chip">Bo{session.best_of}</span>
+                    {session.has_knockouts && (
+                      <span className="lg-chip">
+                        {session.player_ids.length === 4 ? 'Final' : 'Knockouts'}
+                      </span>
+                    )}
                     {session.status === 'completed' && (
                       <span className="lg-chip lg-chip--win">Completed</span>
                     )}
