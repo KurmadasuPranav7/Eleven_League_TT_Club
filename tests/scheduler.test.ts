@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  computeTournamentStandings,
   generateFixedMatchPairs,
   generateRoundRobinPairs,
+  getNextKnockoutSlots,
+  getSlotBestOf,
   orderMatchesForFairRest,
   validateFixedMatchesDraw,
 } from '../src/lib/scheduler.ts'
+import type { ClubSessionMatch, Match, Player } from '../src/types/club.ts'
 
 // Simple deterministic PRNG for reproducible tests.
 function makeRng(seed = 42) {
@@ -80,4 +84,184 @@ test('generateFixedMatchPairs assigns exact match counts and validates odd parit
       assert.equal(counts.get(id), k)
     }
   }
+})
+
+function makePlayer(id: string, name: string): Player {
+  return {
+    id,
+    auth_user_id: null,
+    name,
+    expertise: 'Intermediate',
+    play_style: null,
+    visit_frequency: null,
+    bio: null,
+    role: 'member',
+    created_at: '2026-11-01T00:00:00Z',
+    elo: 1200,
+    rd: 200,
+    matches_played: 0,
+    matches_won: 0,
+    points_won: 0,
+    points_lost: 0,
+    last_played_at: null,
+  }
+}
+
+function makeMatch(id: string, p1: string, p2: string, winner: string): Match {
+  const p1Won = winner === p1
+  return {
+    id,
+    player1_id: p1,
+    player2_id: p2,
+    referee_id: null,
+    best_of: 1,
+    winner_id: winner,
+    played_at: '2026-12-01T10:00:00Z',
+    notes: null,
+    player1_elo_before: 1200,
+    player1_elo_after: p1Won ? 1210 : 1190,
+    player2_elo_before: 1200,
+    player2_elo_after: p1Won ? 1190 : 1210,
+    games: [
+      {
+        id: `g-${id}`,
+        match_id: id,
+        game_number: 1,
+        player1_points: p1Won ? 11 : 7,
+        player2_points: p1Won ? 7 : 11,
+      },
+    ],
+  }
+}
+
+test('4-player knockout tournament skips semi-finals and generates Final (#1 vs #2)', () => {
+  const players = [
+    makePlayer('p1', 'Alice'),
+    makePlayer('p2', 'Bob'),
+    makePlayer('p3', 'Carol'),
+    makePlayer('p4', 'Dave'),
+  ]
+  const pairs = generateRoundRobinPairs(['p1', 'p2', 'p3', 'p4'], 1)
+  const matchesById = new Map<string, Match>()
+  // Give p1=3 wins, p2=2 wins, p3=1 win, p4=0 wins
+  const rank = new Map([['p1', 1], ['p2', 2], ['p3', 3], ['p4', 4]])
+
+  const slots: ClubSessionMatch[] = pairs.map((pair, idx) => {
+    const winner =
+      (rank.get(pair.player1Id) ?? 9) < (rank.get(pair.player2Id) ?? 9)
+        ? pair.player1Id
+        : pair.player2Id
+    const matchId = `m${idx}`
+    matchesById.set(matchId, makeMatch(matchId, pair.player1Id, pair.player2Id, winner))
+    return {
+      id: `s${idx}`,
+      session_id: 'sess-4',
+      cycle_number: 1,
+      match_order: idx + 1,
+      player1_id: pair.player1Id,
+      player2_id: pair.player2Id,
+      match_id: matchId,
+      status: 'completed',
+      stage: 'group',
+      completed_at: '2026-12-01T10:00:00Z',
+    }
+  })
+
+  const next = getNextKnockoutSlots(
+    { kind: 'round_robin', has_knockouts: true, player_ids: ['p1', 'p2', 'p3', 'p4'] },
+    players,
+    slots,
+    matchesById,
+  )
+
+  assert.equal(next.length, 1)
+  assert.equal(next[0].stage, 'final')
+  assert.equal(next[0].player1_id, 'p1')
+  assert.equal(next[0].player2_id, 'p2')
+})
+
+test('5-player knockout tournament generates SF1 (#1 vs #4), SF2 (#2 vs #3), then Final', () => {
+  const ids = ['p1', 'p2', 'p3', 'p4', 'p5']
+  const players = ids.map((id, i) => makePlayer(id, `Player ${i + 1}`))
+  const rank = new Map(ids.map((id, i) => [id, i + 1]))
+  const pairs = generateRoundRobinPairs(ids, 1)
+  const matchesById = new Map<string, Match>()
+
+  const groupSlots: ClubSessionMatch[] = pairs.map((pair, idx) => {
+    const winner =
+      (rank.get(pair.player1Id) ?? 9) < (rank.get(pair.player2Id) ?? 9)
+        ? pair.player1Id
+        : pair.player2Id
+    const matchId = `m${idx}`
+    matchesById.set(matchId, makeMatch(matchId, pair.player1Id, pair.player2Id, winner))
+    return {
+      id: `s${idx}`,
+      session_id: 'sess-5',
+      cycle_number: 1,
+      match_order: idx + 1,
+      player1_id: pair.player1Id,
+      player2_id: pair.player2Id,
+      match_id: matchId,
+      status: 'completed',
+      stage: 'group',
+      completed_at: '2026-12-01T10:00:00Z',
+    }
+  })
+
+  const sessionMeta = { kind: 'round_robin' as const, has_knockouts: true, player_ids: ids }
+  const semis = getNextKnockoutSlots(sessionMeta, players, groupSlots, matchesById)
+  assert.equal(semis.length, 2)
+  assert.deepEqual(
+    semis.map((s) => [s.stage, s.match_order, s.player1_id, s.player2_id]),
+    [
+      ['semi_final', 1, 'p1', 'p4'],
+      ['semi_final', 2, 'p2', 'p3'],
+    ],
+  )
+
+  // Complete SF1 (p1 wins) and SF2 (p3 upsets p2)
+  matchesById.set('msf1', makeMatch('msf1', 'p1', 'p4', 'p1'))
+  matchesById.set('msf2', makeMatch('msf2', 'p2', 'p3', 'p3'))
+  const allSlots: ClubSessionMatch[] = [
+    ...groupSlots,
+    {
+      id: 'sf1',
+      session_id: 'sess-5',
+      cycle_number: 1,
+      match_order: 1,
+      player1_id: 'p1',
+      player2_id: 'p4',
+      match_id: 'msf1',
+      status: 'completed',
+      stage: 'semi_final',
+      completed_at: '2026-12-01T11:00:00Z',
+    },
+    {
+      id: 'sf2',
+      session_id: 'sess-5',
+      cycle_number: 1,
+      match_order: 2,
+      player1_id: 'p2',
+      player2_id: 'p3',
+      match_id: 'msf2',
+      status: 'completed',
+      stage: 'semi_final',
+      completed_at: '2026-12-01T11:15:00Z',
+    },
+  ]
+
+  // Group standings should ignore semi-final matches
+  const standings = computeTournamentStandings(ids, players, allSlots, matchesById)
+  assert.equal(standings.find((s) => s.player.id === 'p1')?.wins, 4)
+
+  const finals = getNextKnockoutSlots(sessionMeta, players, allSlots, matchesById)
+  assert.equal(finals.length, 1)
+  assert.equal(finals[0].stage, 'final')
+  assert.equal(finals[0].player1_id, 'p1')
+  assert.equal(finals[0].player2_id, 'p3')
+
+  // Knockout best-of override helper
+  assert.equal(getSlotBestOf({ best_of: 3, knockout_best_of: 5 }, { stage: 'group' }), 3)
+  assert.equal(getSlotBestOf({ best_of: 3, knockout_best_of: 5 }, { stage: 'semi_final' }), 5)
+  assert.equal(getSlotBestOf({ best_of: 3, knockout_best_of: null }, { stage: 'final' }), 3)
 })

@@ -17,12 +17,15 @@ import type {
 import {
   generateFixedMatchPairs,
   generateRoundRobinPairs,
+  getNextKnockoutSlots,
   orderMatchesForFairRest,
 } from './scheduler'
 
 // Keep these as single string literals: Supabase's types read the column list from the
 // literal itself, so joining strings with + would turn the result into an error type.
 const PLAYER_COLUMNS = 'id, auth_user_id, name, expertise, play_style, visit_frequency, bio, role, created_at, elo, rd, matches_played, matches_won, points_won, points_lost, last_played_at' as const
+const SESSION_COLUMNS = 'id, kind, name, status, best_of, matches_per_player, cycle_number, player_ids, has_knockouts, knockout_best_of, created_by, created_at, expires_at' as const
+const SESSION_MATCH_COLUMNS = 'id, session_id, cycle_number, match_order, player1_id, player2_id, match_id, status, stage, completed_at' as const
 
 function requireSupabase() {
   if (!supabase) {
@@ -168,7 +171,7 @@ export async function fetchClubSessions(): Promise<ClubSession[]> {
   const nowIso = new Date().toISOString()
   const { data, error } = await client
     .from('club_sessions')
-    .select('id, kind, name, status, best_of, matches_per_player, cycle_number, player_ids, created_by, created_at, expires_at')
+    .select(SESSION_COLUMNS)
     .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
     .order('created_at', { ascending: false })
 
@@ -184,7 +187,7 @@ export async function fetchClubSessionDetail(
 
   const { data: sessionData, error: sessionError } = await client
     .from('club_sessions')
-    .select('id, kind, name, status, best_of, matches_per_player, cycle_number, player_ids, created_by, created_at, expires_at')
+    .select(SESSION_COLUMNS)
     .eq('id', sessionId)
     .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
     .maybeSingle()
@@ -194,7 +197,7 @@ export async function fetchClubSessionDetail(
 
   const { data: slotRows, error: slotError } = await client
     .from('club_session_matches')
-    .select('id, session_id, cycle_number, match_order, player1_id, player2_id, match_id, status, completed_at')
+    .select(SESSION_MATCH_COLUMNS)
     .eq('session_id', sessionId)
     .order('cycle_number', { ascending: true })
     .order('match_order', { ascending: true })
@@ -212,6 +215,8 @@ export interface CreateClubSessionPayload {
   bestOf: number
   playerIds: string[]
   matchesPerPlayer?: number | null
+  hasKnockouts?: boolean
+  knockoutBestOf?: number | null
   createdBy: string | null
 }
 
@@ -234,6 +239,9 @@ export async function createClubSession(
 
   const orderedPairs = orderMatchesForFairRest(rawPairs)
 
+  const hasKnockouts =
+    payload.kind !== 'casual' && Boolean(payload.hasKnockouts) && payload.playerIds.length >= 4
+
   const { data: created, error: createError } = await client
     .from('club_sessions')
     .insert({
@@ -244,10 +252,12 @@ export async function createClubSession(
       matches_per_player: payload.kind === 'fixed_matches' ? payload.matchesPerPlayer ?? 2 : null,
       cycle_number: 1,
       player_ids: payload.playerIds,
+      has_knockouts: hasKnockouts,
+      knockout_best_of: hasKnockouts ? payload.knockoutBestOf ?? null : null,
       created_by: payload.createdBy,
       expires_at: expiresAt,
     })
-    .select('id, kind, name, status, best_of, matches_per_player, cycle_number, player_ids, created_by, created_at, expires_at')
+    .select(SESSION_COLUMNS)
     .single()
 
   if (createError) throw new Error(createError.message)
@@ -260,6 +270,7 @@ export async function createClubSession(
     player1_id: pair.player1Id,
     player2_id: pair.player2Id,
     status: 'pending',
+    stage: 'group',
   }))
 
   const { error: slotsError } = await client.from('club_session_matches').insert(slotRows)
@@ -292,7 +303,7 @@ export async function repeatCasualCycle(
   const { data: inserted, error: insertError } = await client
     .from('club_session_matches')
     .insert(newRows)
-    .select('id, session_id, cycle_number, match_order, player1_id, player2_id, match_id, status, completed_at')
+    .select(SESSION_MATCH_COLUMNS)
 
   if (insertError) throw new Error(insertError.message)
 
@@ -308,6 +319,7 @@ export async function repeatCasualCycle(
 export async function completeSessionMatchSlot(
   slotId: string,
   matchId: string,
+  sessionId?: string | null,
 ): Promise<void> {
   const client = requireSupabase()
   const { error } = await client
@@ -320,6 +332,55 @@ export async function completeSessionMatchSlot(
     .eq('id', slotId)
 
   if (error) throw new Error(error.message)
+
+  if (sessionId) {
+    await advanceTournamentKnockouts(sessionId)
+  }
+}
+
+/**
+ * Checks whether a knockout tournament has just finished its group stage or semi-finals
+ * and auto-generates the next round (SF1/SF2 or Final) if ready.
+ * Safe to call repeatedly thanks to the unique partial index on knockout slots.
+ */
+export async function advanceTournamentKnockouts(
+  sessionId: string,
+): Promise<ClubSessionMatch[]> {
+  const client = requireSupabase()
+  const [{ session, slots }, players, matches] = await Promise.all([
+    fetchClubSessionDetail(sessionId),
+    fetchPlayers(),
+    fetchMatches(),
+  ])
+  if (!session || session.kind === 'casual' || !session.has_knockouts) return []
+
+  const matchesById = new Map(matches.map((m) => [m.id, m]))
+  const toCreate = getNextKnockoutSlots(session, players, slots, matchesById)
+  if (toCreate.length === 0) return []
+
+  const maxCycle = slots.reduce((max, s) => Math.max(max, s.cycle_number), 1)
+  const rows = toCreate.map((item) => ({
+    session_id: session.id,
+    cycle_number: maxCycle,
+    match_order: item.match_order,
+    player1_id: item.player1_id,
+    player2_id: item.player2_id,
+    status: 'pending',
+    stage: item.stage,
+  }))
+
+  const { data, error } = await client
+    .from('club_session_matches')
+    .insert(rows)
+    .select(SESSION_MATCH_COLUMNS)
+
+  if (error) {
+    // Ignore duplicate key error (23505) if another player concurrently triggered advancement.
+    if (error.code === '23505') return []
+    throw new Error(error.message)
+  }
+
+  return (data ?? []) as ClubSessionMatch[]
 }
 
 export async function setSessionMatchSlotStatus(

@@ -14,8 +14,18 @@ create table if not exists public.club_sessions (
   player_ids uuid[] not null check (cardinality(player_ids) >= 2),
   created_by uuid references public.players(id) on delete set null,
   created_at timestamptz not null default now(),
-  expires_at timestamptz
+  expires_at timestamptz,
+  has_knockouts boolean not null default false,
+  knockout_best_of integer check (knockout_best_of is null or (knockout_best_of >= 1 and knockout_best_of % 2 = 1))
 );
+
+-- Migration helpers for existing databases (safe to re-run):
+alter table public.club_sessions
+  add column if not exists has_knockouts boolean not null default false;
+
+alter table public.club_sessions
+  add column if not exists knockout_best_of integer
+  check (knockout_best_of is null or (knockout_best_of >= 1 and knockout_best_of % 2 = 1));
 
 -- Casual cycles always expire after 24 hours; tournaments stay permanently.
 alter table public.club_sessions
@@ -39,12 +49,23 @@ create table if not exists public.club_session_matches (
   player2_id uuid not null references public.players(id) on delete cascade,
   match_id uuid references public.matches(id) on delete set null,
   status text not null default 'pending' check (status in ('pending', 'completed', 'skipped')),
+  stage text not null default 'group' check (stage in ('group', 'semi_final', 'final')),
   completed_at timestamptz,
   constraint club_session_matches_distinct_players check (player1_id <> player2_id)
 );
 
+-- Migration helper for existing databases (safe to re-run):
+alter table public.club_session_matches
+  add column if not exists stage text not null default 'group'
+  check (stage in ('group', 'semi_final', 'final'));
+
 create index if not exists idx_club_session_matches_session_order
   on public.club_session_matches(session_id, cycle_number, match_order);
+
+-- Prevent duplicate knockout slots if two players finish matches at the same time.
+create unique index if not exists idx_club_session_matches_knockout_unique
+  on public.club_session_matches(session_id, stage, match_order)
+  where stage in ('semi_final', 'final');
 
 -- Helper function to delete expired casual cycles (and their slots via CASCADE).
 create or replace function public.cleanup_expired_casual_sessions()
@@ -133,7 +154,8 @@ using (
   )
 );
 
--- Insert slots when creating/repeating a casual cycle, or when admin manages a tournament.
+-- Insert slots when creating/repeating a casual cycle, when admin manages a tournament,
+-- or when auto-generating semi-final / final slots for a knockout tournament.
 drop policy if exists "Insert casual slots or admin tournament slots" on public.club_session_matches;
 create policy "Insert casual slots or admin tournament slots"
 on public.club_session_matches for insert
@@ -142,7 +164,11 @@ with check (
   exists (
     select 1 from public.club_sessions s
     where s.id = session_id
-      and ((s.kind = 'casual' and s.expires_at > now()) or public.is_admin())
+      and (
+        (s.kind = 'casual' and s.expires_at > now())
+        or public.is_admin()
+        or (s.has_knockouts = true and stage in ('semi_final', 'final'))
+      )
   )
 );
 

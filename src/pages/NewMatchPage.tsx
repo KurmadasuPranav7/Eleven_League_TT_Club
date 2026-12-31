@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { ArrowLeftRight, CheckCircle2, Minus, Plus, RotateCcw } from 'lucide-react'
+import { ArrowLeftRight, CheckCircle2, Dices, Minus, Plus, RotateCcw } from 'lucide-react'
 import { useAuth } from '../context/useAuth'
 import { completeSessionMatchSlot, fetchPlayers, recordMatch } from '../lib/clubApi'
 import {
@@ -89,7 +89,10 @@ export function NewMatchPage() {
     createEmptyGames(hasValidPresetBestOf ? presetBestOfNum : 3),
   )
   const [activeLiveGameIdx, setActiveLiveGameIdx] = useState(0)
-  const [game1FirstServer, setGame1FirstServer] = useState<1 | 2>(1)
+  const [game1FirstServer, setGame1FirstServer] = useState<1 | 2>(() =>
+    Math.random() < 0.5 ? 1 : 2,
+  )
+  const [tossSource, setTossSource] = useState<'auto' | 'retoss' | 'manual'>('auto')
   const [firstServerOverrides, setFirstServerOverrides] = useState<Record<number, 1 | 2>>({})
   const [notes, setNotes] = useState('')
 
@@ -204,6 +207,7 @@ export function NewMatchPage() {
     if (!canChangeFirstServer) return
     if (safeLiveGameIdx === 0) {
       setGame1FirstServer(slot)
+      setTossSource('manual')
       setFirstServerOverrides((prev) => {
         if (!(0 in prev)) return prev
         const next = { ...prev }
@@ -213,6 +217,19 @@ export function NewMatchPage() {
       return
     }
     setFirstServerOverrides((prev) => ({ ...prev, [safeLiveGameIdx]: slot }))
+  }
+
+  const randomizeGame1Toss = () => {
+    if (!canChangeFirstServer || safeLiveGameIdx !== 0) return
+    const next: 1 | 2 = Math.random() < 0.5 ? 1 : 2
+    setGame1FirstServer(next)
+    setTossSource('retoss')
+    setFirstServerOverrides((prev) => {
+      if (!(0 in prev)) return prev
+      const copy = { ...prev }
+      delete copy[0]
+      return copy
+    })
   }
 
   const clearCurrentGameOverride = () => {
@@ -255,7 +272,7 @@ export function NewMatchPage() {
         notes,
       })
       if (linkedSlotId) {
-        await completeSessionMatchSlot(linkedSlotId, matchId)
+        await completeSessionMatchSlot(linkedSlotId, matchId, linkedSessionId)
       }
       if (linkedSessionId) {
         navigate(`/play/${linkedSessionId}`, { state: { saved: true } })
@@ -553,6 +570,18 @@ export function NewMatchPage() {
                       {name2}
                     </button>
                   </div>
+                  {safeLiveGameIdx === 0 && (
+                    <button
+                      type="button"
+                      disabled={!canChangeFirstServer}
+                      className="lg-btn lg-btn--sm"
+                      onClick={randomizeGame1Toss}
+                      title="Randomize who serves first in Game 1"
+                    >
+                      <Dices width={14} height={14} aria-hidden="true" />
+                      Toss
+                    </button>
+                  )}
                   {safeLiveGameIdx > 0 && isFirstServerOverridden && (
                     <button
                       type="button"
@@ -566,9 +595,14 @@ export function NewMatchPage() {
                 </div>
                 {servingSlot !== null ? (
                   <span className={`lg-servebar__meta${serveState.isDeuce ? ' is-deuce' : ''}`}>
-                    {serveState.isDeuce
-                      ? 'Deuce · 1 serve each'
-                      : `Serve ${serveState.serveNumber} of ${serveState.servesPerTurn}`}
+                    {safeLiveGameIdx === 0 &&
+                    liveGame.player1_points === 0 &&
+                    liveGame.player2_points === 0 &&
+                    tossSource !== 'manual'
+                      ? `Toss: ${serverName} serves first`
+                      : serveState.isDeuce
+                        ? 'Deuce · 1 serve each'
+                        : `Serve ${serveState.serveNumber} of ${serveState.servesPerTurn}`}
                   </span>
                 ) : (
                   <span className="lg-servebar__meta">Game complete</span>

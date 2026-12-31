@@ -93,6 +93,7 @@ export interface HeadToHeadStats {
 export type SessionKind = 'casual' | 'round_robin' | 'fixed_matches'
 export type SessionStatus = 'active' | 'completed'
 export type SessionMatchStatus = 'pending' | 'completed' | 'skipped'
+export type SessionMatchStage = 'group' | 'semi_final' | 'final'
 
 export interface ClubSession {
   id: string
@@ -103,6 +104,8 @@ export interface ClubSession {
   matches_per_player: number | null
   cycle_number: number
   player_ids: string[]
+  has_knockouts: boolean
+  knockout_best_of: number | null
   created_by: string | null
   created_at: string
   expires_at: string | null
@@ -117,6 +120,7 @@ export interface ClubSessionMatch {
   player2_id: string
   match_id: string | null
   status: SessionMatchStatus
+  stage: SessionMatchStage
   completed_at: string | null
 }
 
