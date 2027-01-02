@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   computeTournamentStandings,
+  computeTournamentWins,
   generateFixedMatchPairs,
   generateRoundRobinPairs,
   getNextKnockoutSlots,
@@ -9,7 +10,7 @@ import {
   orderMatchesForFairRest,
   validateFixedMatchesDraw,
 } from '../src/lib/scheduler.ts'
-import type { ClubSessionMatch, Match, Player } from '../src/types/club.ts'
+import type { ClubSession, ClubSessionMatch, Match, Player } from '../src/types/club.ts'
 
 // Simple deterministic PRNG for reproducible tests.
 function makeRng(seed = 42) {
@@ -264,4 +265,161 @@ test('5-player knockout tournament generates SF1 (#1 vs #4), SF2 (#2 vs #3), the
   assert.equal(getSlotBestOf({ best_of: 3, knockout_best_of: 5 }, { stage: 'group' }), 3)
   assert.equal(getSlotBestOf({ best_of: 3, knockout_best_of: 5 }, { stage: 'semi_final' }), 5)
   assert.equal(getSlotBestOf({ best_of: 3, knockout_best_of: null }, { stage: 'final' }), 3)
+})
+
+test('computeTournamentWins counts knockout finals and finished round-robins, ignoring casual and active events', () => {
+  const players = [
+    makePlayer('p1', 'Alice'),
+    makePlayer('p2', 'Bob'),
+    makePlayer('p3', 'Carol'),
+    makePlayer('p4', 'Dave'),
+  ]
+  const matchesById = new Map<string, Match>([
+    ['m-final', makeMatch('m-final', 'p1', 'p2', 'p2')],
+    ['m-rr1', makeMatch('m-rr1', 'p1', 'p2', 'p1')],
+    ['m-rr2', makeMatch('m-rr2', 'p1', 'p3', 'p1')],
+    ['m-cas', makeMatch('m-cas', 'p3', 'p4', 'p3')],
+  ])
+  const sessions: ClubSession[] = [
+    {
+      id: 't-ko',
+      kind: 'round_robin',
+      name: 'Knockout Open',
+      status: 'active',
+      best_of: 3,
+      matches_per_player: null,
+      cycle_number: 1,
+      player_ids: ['p1', 'p2', 'p3', 'p4'],
+      has_knockouts: true,
+      knockout_best_of: 5,
+      created_by: null,
+      created_at: '2026-12-01T00:00:00Z',
+      expires_at: null,
+    },
+    {
+      id: 't-rr',
+      kind: 'round_robin',
+      name: 'League Night',
+      status: 'completed',
+      best_of: 3,
+      matches_per_player: null,
+      cycle_number: 1,
+      player_ids: ['p1', 'p2', 'p3'],
+      has_knockouts: false,
+      knockout_best_of: null,
+      created_by: null,
+      created_at: '2026-12-02T00:00:00Z',
+      expires_at: null,
+    },
+    {
+      id: 't-open',
+      kind: 'fixed_matches',
+      name: 'Ongoing',
+      status: 'active',
+      best_of: 3,
+      matches_per_player: 2,
+      cycle_number: 1,
+      player_ids: ['p1', 'p2', 'p3'],
+      has_knockouts: false,
+      knockout_best_of: null,
+      created_by: null,
+      created_at: '2026-12-03T00:00:00Z',
+      expires_at: null,
+    },
+    {
+      id: 'c-1',
+      kind: 'casual',
+      name: 'Casual',
+      status: 'completed',
+      best_of: 1,
+      matches_per_player: null,
+      cycle_number: 1,
+      player_ids: ['p3', 'p4'],
+      has_knockouts: false,
+      knockout_best_of: null,
+      created_by: null,
+      created_at: '2026-12-04T00:00:00Z',
+      expires_at: '2026-12-05T00:00:00Z',
+    },
+  ]
+  const slots: ClubSessionMatch[] = [
+    {
+      id: 's-final',
+      session_id: 't-ko',
+      cycle_number: 1,
+      match_order: 1,
+      player1_id: 'p1',
+      player2_id: 'p2',
+      match_id: 'm-final',
+      status: 'completed',
+      stage: 'final',
+      completed_at: '2026-12-01T12:00:00Z',
+    },
+    {
+      id: 's-rr1',
+      session_id: 't-rr',
+      cycle_number: 1,
+      match_order: 1,
+      player1_id: 'p1',
+      player2_id: 'p2',
+      match_id: 'm-rr1',
+      status: 'completed',
+      stage: 'group',
+      completed_at: '2026-12-02T12:00:00Z',
+    },
+    {
+      id: 's-rr2',
+      session_id: 't-rr',
+      cycle_number: 1,
+      match_order: 2,
+      player1_id: 'p1',
+      player2_id: 'p3',
+      match_id: 'm-rr2',
+      status: 'completed',
+      stage: 'group',
+      completed_at: '2026-12-02T12:15:00Z',
+    },
+    {
+      id: 's-open-1',
+      session_id: 't-open',
+      cycle_number: 1,
+      match_order: 1,
+      player1_id: 'p1',
+      player2_id: 'p2',
+      match_id: 'm-rr1',
+      status: 'completed',
+      stage: 'group',
+      completed_at: '2026-12-03T12:00:00Z',
+    },
+    {
+      id: 's-open-2',
+      session_id: 't-open',
+      cycle_number: 1,
+      match_order: 2,
+      player1_id: 'p2',
+      player2_id: 'p3',
+      match_id: null,
+      status: 'pending',
+      stage: 'group',
+      completed_at: null,
+    },
+    {
+      id: 's-cas',
+      session_id: 'c-1',
+      cycle_number: 1,
+      match_order: 1,
+      player1_id: 'p3',
+      player2_id: 'p4',
+      match_id: 'm-cas',
+      status: 'completed',
+      stage: 'group',
+      completed_at: '2026-12-04T12:00:00Z',
+    },
+  ]
+
+  const wins = computeTournamentWins(sessions, slots, players, matchesById)
+  assert.equal(wins.get('p1'), 1)
+  assert.equal(wins.get('p2'), 1)
+  assert.equal(wins.get('p3') ?? 0, 0)
+  assert.equal(wins.get('p4') ?? 0, 0)
 })

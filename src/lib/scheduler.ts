@@ -394,3 +394,60 @@ export function getNextKnockoutSlots(
 
   return []
 }
+
+/**
+ * Counts how many tournaments each player has won across all non-casual sessions.
+ * - Knockout tournaments (4+ players): winner of the completed Final match.
+ * - Round-robin / fixed-matches tournaments without knockouts: top of final standings
+ *   once marked completed or once all group matches are finished/skipped.
+ */
+export function computeTournamentWins(
+  sessions: ClubSession[],
+  sessionMatches: ClubSessionMatch[],
+  players: Player[],
+  matchesById: Map<string, Match>,
+): Map<string, number> {
+  const wins = new Map<string, number>()
+  const slotsBySession = new Map<string, ClubSessionMatch[]>()
+
+  for (const slot of sessionMatches) {
+    const list = slotsBySession.get(slot.session_id) ?? []
+    list.push(slot)
+    slotsBySession.set(slot.session_id, list)
+  }
+
+  for (const session of sessions) {
+    if (session.kind === 'casual') continue
+    const slots = slotsBySession.get(session.id) ?? []
+    let winnerId: string | null = null
+
+    if (session.has_knockouts && session.player_ids.length >= 4) {
+      const finalSlot = slots.find((s) => s.stage === 'final' && s.status === 'completed' && s.match_id)
+      const finalMatch = finalSlot?.match_id ? matchesById.get(finalSlot.match_id) : undefined
+      if (finalMatch?.winner_id) {
+        winnerId = finalMatch.winner_id
+      }
+    } else {
+      const groupSlots = slots.filter((s) => (s.stage ?? 'group') === 'group')
+      const hasCompleted = groupSlots.some((s) => s.status === 'completed' && s.match_id)
+      const allResolved = groupSlots.length > 0 && groupSlots.every((s) => s.status !== 'pending')
+      if (hasCompleted && (session.status === 'completed' || allResolved)) {
+        const standings = computeTournamentStandings(
+          session.player_ids,
+          players,
+          groupSlots,
+          matchesById,
+        )
+        if (standings.length > 0 && standings[0].played > 0) {
+          winnerId = standings[0].player.id
+        }
+      }
+    }
+
+    if (winnerId) {
+      wins.set(winnerId, (wins.get(winnerId) ?? 0) + 1)
+    }
+  }
+
+  return wins
+}
