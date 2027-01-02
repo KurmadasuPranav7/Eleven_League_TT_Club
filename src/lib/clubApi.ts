@@ -179,6 +179,20 @@ export async function fetchClubSessions(): Promise<ClubSession[]> {
   return (data ?? []) as ClubSession[]
 }
 
+export async function fetchTournamentSessionMatches(
+  sessionIds: string[],
+): Promise<ClubSessionMatch[]> {
+  if (sessionIds.length === 0) return []
+  const client = requireSupabase()
+  const { data, error } = await client
+    .from('club_session_matches')
+    .select(SESSION_MATCH_COLUMNS)
+    .in('session_id', sessionIds)
+
+  if (error) throw new Error(error.message)
+  return (data ?? []) as ClubSessionMatch[]
+}
+
 export async function fetchClubSessionDetail(
   sessionId: string,
 ): Promise<{ session: ClubSession | null; slots: ClubSessionMatch[] }> {

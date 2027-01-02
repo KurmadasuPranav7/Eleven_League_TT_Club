@@ -3,13 +3,17 @@ import { Link, useParams } from 'react-router'
 import { CheckCircle2, Edit3, Save, X } from 'lucide-react'
 import { ExpertiseBadge } from '../components/ExpertiseBadge'
 import { EloHistoryChart } from '../components/EloHistoryChart'
+import { TournamentTitlesBadge } from '../components/TournamentTitlesBadge'
 import { useAuth } from '../context/useAuth'
 import {
   fetchAdminContacts,
+  fetchClubSessions,
   fetchMatches,
   fetchPlayers,
+  fetchTournamentSessionMatches,
   updateOwnProfile,
 } from '../lib/clubApi'
+import { computeTournamentWins } from '../lib/scheduler'
 import {
   computeHeadToHead,
   computeLeaderboard,
@@ -17,6 +21,8 @@ import {
 } from '../lib/ttRules'
 import { PROVISIONAL_BELOW, eloDelta, formatDelta } from '../lib/elo'
 import type {
+  ClubSession,
+  ClubSessionMatch,
   ExpertiseLevel,
   Match,
   Player,
@@ -38,6 +44,8 @@ export function PlayerProfilePage() {
 
   const [players, setPlayers] = useState<Player[]>([])
   const [matches, setMatches] = useState<Match[]>([])
+  const [sessions, setSessions] = useState<ClubSession[]>([])
+  const [sessionMatches, setSessionMatches] = useState<ClubSessionMatch[]>([])
   const [adminPhoneEntry, setAdminPhoneEntry] = useState<{
     playerId: string
     phone: string | null
@@ -59,10 +67,22 @@ export function PlayerProfilePage() {
   useEffect(() => {
     let active = true
     Promise.all([fetchPlayers(), fetchMatches()])
-      .then(([p, m]) => {
+      .then(async ([p, m]) => {
         if (!active) return
         setPlayers(p)
         setMatches(m)
+        try {
+          const allSessions = await fetchClubSessions()
+          const tournamentIds = allSessions.filter((s) => s.kind !== 'casual').map((s) => s.id)
+          const slots = await fetchTournamentSessionMatches(tournamentIds)
+          if (!active) return
+          setSessions(allSessions)
+          setSessionMatches(slots)
+        } catch {
+          if (!active) return
+          setSessions([])
+          setSessionMatches([])
+        }
       })
       .catch((err: unknown) => {
         if (!active) return
@@ -134,6 +154,12 @@ export function PlayerProfilePage() {
   }, [player, matches])
 
   const playerMap = useMemo(() => new Map(players.map((p) => [p.id, p])), [players])
+
+  const tournamentWins = useMemo(() => {
+    if (!player) return 0
+    const matchesById = new Map(matches.map((m) => [m.id, m]))
+    return computeTournamentWins(sessions, sessionMatches, players, matchesById).get(player.id) ?? 0
+  }, [player, sessions, sessionMatches, players, matches])
 
   const startEdit = () => {
     if (!player) return
@@ -227,6 +253,7 @@ export function PlayerProfilePage() {
           <h1 className="lg-h1">{player.name}</h1>
           <div className="lg-phead__tags">
             <ExpertiseBadge level={player.expertise} />
+            <TournamentTitlesBadge count={tournamentWins} showLabel />
             {player.role === 'admin' && <span className="lg-chip lg-chip--dark">Admin</span>}
           </div>
           {facts.length > 0 && (
@@ -380,6 +407,17 @@ export function PlayerProfilePage() {
           <p className="lg-sheet__note">
             1G {careerStats.oneGameWins}, 3G {careerStats.threeGameWins}, 5G {careerStats.fiveGameWins}
             {careerStats.otherFormatWins > 0 && `, 7+ ${careerStats.otherFormatWins}`}
+          </p>
+        </div>
+        <div className="lg-sheet__cell">
+          <p className="lg-sheet__label">Tournaments won</p>
+          <p className="lg-sheet__val">{tournamentWins}</p>
+          <p className="lg-sheet__note">
+            {tournamentWins === 0
+              ? 'No titles yet'
+              : tournamentWins === 1
+                ? '1 championship'
+                : `${tournamentWins} championships`}
           </p>
         </div>
       </section>

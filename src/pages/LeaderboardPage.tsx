@@ -2,9 +2,16 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { ChevronDown, ChevronUp, Crown, Plus, Search } from 'lucide-react'
 import { ExpertiseBadge } from '../components/ExpertiseBadge'
+import { TournamentTitlesBadge } from '../components/TournamentTitlesBadge'
 import { useAuth } from '../context/useAuth'
-import { fetchPlayers } from '../lib/clubApi'
+import {
+  fetchClubSessions,
+  fetchMatches,
+  fetchPlayers,
+  fetchTournamentSessionMatches,
+} from '../lib/clubApi'
 import { PROVISIONAL_BELOW } from '../lib/elo'
+import { computeTournamentWins } from '../lib/scheduler'
 import type { Player } from '../types/club'
 
 type SortKey = 'elo' | 'wins' | 'winRate' | 'played' | 'pointsWon' | 'pointDiff'
@@ -115,6 +122,7 @@ function SortTh({
 export function LeaderboardPage() {
   const { currentPlayer } = useAuth()
   const [players, setPlayers] = useState<Player[]>([])
+  const [tournamentWins, setTournamentWins] = useState<Map<string, number>>(() => new Map())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -131,11 +139,22 @@ export function LeaderboardPage() {
     let active = true
     const load = () =>
       fetchPlayers()
-        .then((list) => {
+        .then(async (list) => {
           if (!active) return
           hasData.current = true
           setPlayers(list)
           setError(null)
+          try {
+            const [sessions, matches] = await Promise.all([fetchClubSessions(), fetchMatches()])
+            const tournamentIds = sessions.filter((s) => s.kind !== 'casual').map((s) => s.id)
+            const slots = await fetchTournamentSessionMatches(tournamentIds)
+            if (!active) return
+            const matchesById = new Map(matches.map((m) => [m.id, m]))
+            setTournamentWins(computeTournamentWins(sessions, slots, list, matchesById))
+          } catch {
+            // Keep standings working even if tournaments schema isn't set up yet.
+            if (active) setTournamentWins(new Map())
+          }
         })
         .catch((err: unknown) => {
           if (!active || hasData.current) return
@@ -400,6 +419,7 @@ export function LeaderboardPage() {
                           <Link to={`/players/${row.player.id}`} className="lg-player__name">
                             {row.player.name}
                           </Link>
+                          <TournamentTitlesBadge count={tournamentWins.get(row.player.id) ?? 0} />
                           {isYou && <span className="lg-you">You</span>}
                           {row.played === 0 ? (
                             <span className="lg-chip">Unranked</span>

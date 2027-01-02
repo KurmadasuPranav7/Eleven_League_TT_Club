@@ -391,6 +391,17 @@
 .lg-level__pips i { width: 5px; height: 13px; border-radius: 2px; background: var(--lg-line); }
 .lg-level__pips i.on { background: var(--lg-accent); }
 
+/* ---------- tournament titles (TournamentTitlesBadge) ---------- */
+.lg-titles {
+  display: inline-flex; align-items: center; gap: 0.3rem;
+  padding: 0.12rem 0.5rem; border-radius: 999px;
+  border: 1px solid #ddd3c4; background: #f4efe8; color: var(--lg-warm);
+  font-size: 0.75rem; font-weight: 700; line-height: 1.25;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.lg-titles svg { flex-shrink: 0; }
+.lg-titles__label { font-weight: 600; }
+
 /* ---------- motion ---------- */
 @keyframes lg-rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
 @keyframes lg-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
